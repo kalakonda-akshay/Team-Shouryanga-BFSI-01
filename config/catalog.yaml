@@ -1,0 +1,865 @@
+version: 1
+dialect: sqlite
+scanned_at: '2026-12-16T13:00:42.898232+00:00'
+tables:
+  accounts:
+    columns:
+      account_no:
+        data_type: VARCHAR(16)
+        tag: PII_HIGH
+        sub_type: account_no
+        confidence: 0.98
+        reason: Header 'account_no' indicates bank account number; 100% of samples
+          are 10-18 digit account numbers
+        overridden: false
+      customer_id:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      branch_code:
+        data_type: VARCHAR(6)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      ifsc:
+        data_type: VARCHAR(11)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      acct_type:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      curr_bal:
+        data_type: DECIMAL(15,2)
+        tag: FINANCIAL_CONFIDENTIAL
+        sub_type: balance
+        confidence: 0.93
+        reason: Header 'curr_bal' indicates account balance
+        overridden: false
+      open_dt:
+        data_type: DATE
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      acct_status:
+        data_type: VARCHAR(10)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      nominee_nm:
+        data_type: VARCHAR(80)
+        tag: PII_MEDIUM
+        sub_type: name
+        confidence: 0.92
+        reason: Header 'nominee_nm' indicates personal name
+        overridden: false
+      nominee_rel:
+        data_type: VARCHAR(20)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      od_limit_inr:
+        data_type: DECIMAL(15,2)
+        tag: FINANCIAL_CONFIDENTIAL
+        sub_type: limit
+        confidence: 0.9
+        reason: Header 'od_limit_inr' indicates credit/OD limit
+        overridden: false
+      int_rate_pct:
+        data_type: DECIMAL(5,2)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      extra_info:
+        data_type: TEXT
+        tag: FREE_TEXT
+        sub_type: text
+        confidence: 0.9
+        reason: Free-text/text column with embedded PII in 45% of samples
+        overridden: false
+      last_txn_dt:
+        data_type: DATE
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+  branches:
+    columns:
+      branch_code:
+        data_type: VARCHAR(6)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 60 samples
+        overridden: false
+      ifsc:
+        data_type: VARCHAR(11)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 60 samples
+        overridden: false
+      branch_nm:
+        data_type: VARCHAR(80)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 60 samples
+        overridden: false
+      addr:
+        data_type: VARCHAR(160)
+        tag: NONE
+        sub_type: branch_contact
+        confidence: 0.9
+        reason: Public branch metadata 'addr' in branches
+        overridden: false
+      city:
+        data_type: VARCHAR(40)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 60 samples
+        overridden: false
+      state:
+        data_type: VARCHAR(40)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 60 samples
+        overridden: false
+      pincode:
+        data_type: VARCHAR(6)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 60 samples
+        overridden: false
+      branch_phone:
+        data_type: VARCHAR(20)
+        tag: NONE
+        sub_type: branch_contact
+        confidence: 0.9
+        reason: Public branch metadata 'branch_phone' in branches
+        overridden: false
+      branch_email:
+        data_type: VARCHAR(80)
+        tag: NONE
+        sub_type: branch_contact
+        confidence: 0.9
+        reason: Public branch metadata 'branch_email' in branches
+        overridden: false
+      region:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 60 samples
+        overridden: false
+      opened_on:
+        data_type: DATE
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 60 samples
+        overridden: false
+  cards:
+    columns:
+      CARD_REF:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: card_meta
+        confidence: 0.95
+        reason: Non-sensitive card metadata 'CARD_REF'
+        overridden: false
+      CUSTOMER_ID:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      LINKED_ACCT:
+        data_type: VARCHAR(16)
+        tag: PII_HIGH
+        sub_type: account_no
+        confidence: 0.98
+        reason: Header 'LINKED_ACCT' indicates bank account number; 100% of samples
+          are 10-18 digit account numbers
+        overridden: false
+      CARD_NO:
+        data_type: VARCHAR(19)
+        tag: PII_HIGH
+        sub_type: card
+        confidence: 0.99
+        reason: 100% of 100 samples pass Luhn card check
+        overridden: false
+      CARD_NETWORK:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: card_meta
+        confidence: 0.95
+        reason: Non-sensitive card metadata 'CARD_NETWORK'
+        overridden: false
+      CARD_TYPE:
+        data_type: VARCHAR(8)
+        tag: NONE
+        sub_type: card_meta
+        confidence: 0.95
+        reason: Non-sensitive card metadata 'CARD_TYPE'
+        overridden: false
+      CARD_VARIANT:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: card_meta
+        confidence: 0.95
+        reason: Non-sensitive card metadata 'CARD_VARIANT'
+        overridden: false
+      NAME_ON_CARD:
+        data_type: VARCHAR(26)
+        tag: PII_MEDIUM
+        sub_type: name
+        confidence: 0.92
+        reason: Header 'NAME_ON_CARD' indicates personal name
+        overridden: false
+      EXP_MM:
+        data_type: INTEGER
+        tag: NONE
+        sub_type: card_meta
+        confidence: 0.95
+        reason: Non-sensitive card metadata 'EXP_MM'
+        overridden: false
+      EXP_YYYY:
+        data_type: INTEGER
+        tag: NONE
+        sub_type: card_meta
+        confidence: 0.95
+        reason: Non-sensitive card metadata 'EXP_YYYY'
+        overridden: false
+      CREDIT_LIMIT:
+        data_type: DECIMAL(15,2)
+        tag: FINANCIAL_CONFIDENTIAL
+        sub_type: limit
+        confidence: 0.9
+        reason: Header 'CREDIT_LIMIT' indicates credit/OD limit
+        overridden: false
+      OUTSTANDING_AMT:
+        data_type: DECIMAL(15,2)
+        tag: FINANCIAL_CONFIDENTIAL
+        sub_type: amount
+        confidence: 0.92
+        reason: Header 'OUTSTANDING_AMT' indicates monetary amount
+        overridden: false
+      CARD_STATUS:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: card_meta
+        confidence: 0.95
+        reason: Non-sensitive card metadata 'CARD_STATUS'
+        overridden: false
+      ISSUED_ON:
+        data_type: DATE
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+  customers:
+    columns:
+      customer_id:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      cust_nm:
+        data_type: VARCHAR(80)
+        tag: PII_MEDIUM
+        sub_type: name
+        confidence: 0.92
+        reason: Header 'cust_nm' indicates personal name
+        overridden: false
+      gender:
+        data_type: VARCHAR(8)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      dob_dt:
+        data_type: DATE
+        tag: PII_MEDIUM
+        sub_type: dob
+        confidence: 0.95
+        reason: Header 'dob_dt' indicates date of birth
+        overridden: false
+      mob_no:
+        data_type: VARCHAR(20)
+        tag: PII_MEDIUM
+        sub_type: mobile
+        confidence: 0.97
+        reason: 94% of 100 samples match phone/mobile format
+        overridden: false
+      emailid:
+        data_type: VARCHAR(80)
+        tag: PII_MEDIUM
+        sub_type: email
+        confidence: 0.98
+        reason: 100% of 100 samples match email format
+        overridden: false
+      addr_line1:
+        data_type: VARCHAR(120)
+        tag: PII_MEDIUM
+        sub_type: address
+        confidence: 0.9
+        reason: Header 'addr_line1' indicates street address
+        overridden: false
+      addr_line2:
+        data_type: VARCHAR(120)
+        tag: PII_MEDIUM
+        sub_type: address
+        confidence: 0.9
+        reason: Header 'addr_line2' indicates street address
+        overridden: false
+      city:
+        data_type: VARCHAR(40)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      state:
+        data_type: VARCHAR(40)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      pincode:
+        data_type: VARCHAR(6)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      pita_nm:
+        data_type: VARCHAR(80)
+        tag: PII_MEDIUM
+        sub_type: name
+        confidence: 0.92
+        reason: Header 'pita_nm' indicates personal name
+        overridden: false
+      alt_mob:
+        data_type: VARCHAR(20)
+        tag: PII_MEDIUM
+        sub_type: mobile
+        confidence: 0.96
+        reason: 90% of 100 samples match phone/mobile format
+        overridden: false
+      occupation:
+        data_type: VARCHAR(40)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      segment:
+        data_type: VARCHAR(20)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      risk_cat:
+        data_type: VARCHAR(8)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      home_branch:
+        data_type: VARCHAR(6)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      customer_since:
+        data_type: DATE
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      preferred_lang:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      last_login_ts:
+        data_type: TIMESTAMP
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+  international_customers:
+    columns:
+      customer_id:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      ssn:
+        data_type: VARCHAR(11)
+        tag: PII_HIGH
+        sub_type: ssn
+        confidence: 0.99
+        reason: 100% of 100 samples match SSN pattern
+        overridden: false
+      us_addr:
+        data_type: VARCHAR(120)
+        tag: PII_MEDIUM
+        sub_type: address
+        confidence: 0.9
+        reason: Header 'us_addr' indicates street address
+        overridden: false
+      us_city:
+        data_type: VARCHAR(40)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      us_state:
+        data_type: VARCHAR(2)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      us_zip:
+        data_type: VARCHAR(10)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      us_phone:
+        data_type: VARCHAR(24)
+        tag: PII_MEDIUM
+        sub_type: mobile
+        confidence: 0.98
+        reason: 100% of 100 samples match phone/mobile format
+        overridden: false
+      residency_status:
+        data_type: VARCHAR(20)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      fatca_flag:
+        data_type: VARCHAR(1)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      tax_form:
+        data_type: VARCHAR(8)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      tin_country:
+        data_type: VARCHAR(2)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      fatca_reported_on:
+        data_type: DATE
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+  kyc_records:
+    columns:
+      kyc_id:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      customer_id:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      pan_no:
+        data_type: VARCHAR(10)
+        tag: PII_HIGH
+        sub_type: pan
+        confidence: 0.99
+        reason: 100% of 100 samples match PAN pattern (AAAAA9999A)
+        overridden: false
+      aadhaar_no:
+        data_type: VARCHAR(16)
+        tag: PII_HIGH
+        sub_type: aadhaar
+        confidence: 0.99
+        reason: 100% of 100 samples match 12-digit Aadhaar format
+        overridden: false
+      ovd_type:
+        data_type: VARCHAR(30)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      kyc_status:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      kyc_mode:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      verified_on:
+        data_type: DATE
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      verified_by:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      next_review_dt:
+        data_type: DATE
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      kyc_meta:
+        data_type: TEXT
+        tag: FREE_TEXT
+        sub_type: json
+        confidence: 0.9
+        reason: Free-text/json column with embedded PII in 40% of samples
+        overridden: false
+  loan_applications:
+    columns:
+      app_id:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      customer_id:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      loan_type:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      applied_on:
+        data_type: DATE
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      amt_requested_inr:
+        data_type: DECIMAL(15,2)
+        tag: FINANCIAL_CONFIDENTIAL
+        sub_type: amount
+        confidence: 0.92
+        reason: Header 'amt_requested_inr' indicates monetary amount
+        overridden: false
+      tenure_mths:
+        data_type: INTEGER
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      declared_income_inr:
+        data_type: DECIMAL(15,2)
+        tag: FINANCIAL_CONFIDENTIAL
+        sub_type: income
+        confidence: 0.92
+        reason: Header 'declared_income_inr' indicates declared income
+        overridden: false
+      employer_nm:
+        data_type: VARCHAR(60)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      emp_type:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      credit_score:
+        data_type: INTEGER
+        tag: FINANCIAL_CONFIDENTIAL
+        sub_type: credit_score
+        confidence: 0.95
+        reason: Header 'credit_score' indicates credit score
+        overridden: false
+      decision:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      sanctioned_amt_inr:
+        data_type: DECIMAL(15,2)
+        tag: FINANCIAL_CONFIDENTIAL
+        sub_type: amount
+        confidence: 0.92
+        reason: Header 'sanctioned_amt_inr' indicates monetary amount
+        overridden: false
+      roi_pct:
+        data_type: DECIMAL(5,2)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      col_7:
+        data_type: VARCHAR(12)
+        tag: PII_HIGH
+        sub_type: pan
+        confidence: 0.99
+        reason: 100% of 100 samples match PAN pattern (AAAAA9999A)
+        overridden: false
+      remarks:
+        data_type: TEXT
+        tag: FREE_TEXT
+        sub_type: text
+        confidence: 0.9
+        reason: Free-text/text column with embedded PII in 11% of samples
+        overridden: false
+  support_tickets:
+    columns:
+      ticket_id:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      customer_id:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      created_ts:
+        data_type: TIMESTAMP
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      channel:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      category:
+        data_type: VARCHAR(32)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      priority:
+        data_type: VARCHAR(8)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      ticket_text:
+        data_type: TEXT
+        tag: FREE_TEXT
+        sub_type: text
+        confidence: 0.9
+        reason: Free-text/text column with embedded PII in 75% of samples
+        overridden: false
+      notes:
+        data_type: TEXT
+        tag: FREE_TEXT
+        sub_type: text
+        confidence: 0.9
+        reason: Free-text/text column with embedded PII in 46% of samples
+        overridden: false
+      status:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      resolved_ts:
+        data_type: TIMESTAMP
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      assigned_to:
+        data_type: VARCHAR(20)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+  transactions:
+    columns:
+      txn_id:
+        data_type: VARCHAR(16)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      account_no:
+        data_type: VARCHAR(16)
+        tag: PII_HIGH
+        sub_type: account_no
+        confidence: 0.98
+        reason: Header 'account_no' indicates bank account number; 100% of samples
+          are 10-18 digit account numbers
+        overridden: false
+      txn_ts:
+        data_type: TIMESTAMP
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      amount_inr:
+        data_type: DECIMAL(15,2)
+        tag: FINANCIAL_CONFIDENTIAL
+        sub_type: amount
+        confidence: 0.92
+        reason: Header 'amount_inr' indicates monetary amount
+        overridden: false
+      dr_cr:
+        data_type: VARCHAR(2)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      channel:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      counterparty:
+        data_type: VARCHAR(80)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false
+      narration:
+        data_type: TEXT
+        tag: FREE_TEXT
+        sub_type: text
+        confidence: 0.9
+        reason: Free-text/text column with embedded PII in 16% of samples
+        overridden: false
+      ref_no:
+        data_type: VARCHAR(24)
+        tag: NONE
+        sub_type: reference_no
+        confidence: 0.95
+        reason: Transaction reference identifier 'ref_no'
+        overridden: false
+      rrn:
+        data_type: VARCHAR(12)
+        tag: NONE
+        sub_type: reference_no
+        confidence: 0.95
+        reason: Transaction reference identifier 'rrn'
+        overridden: false
+      bal_after:
+        data_type: DECIMAL(15,2)
+        tag: FINANCIAL_CONFIDENTIAL
+        sub_type: balance
+        confidence: 0.93
+        reason: Header 'bal_after' indicates account balance
+        overridden: false
+      txn_status:
+        data_type: VARCHAR(10)
+        tag: NONE
+        sub_type: general
+        confidence: 0.85
+        reason: No sensitive header or value pattern matched across 100 samples
+        overridden: false

@@ -1,0 +1,8 @@
+# Manual tag overrides that survive rescans.
+# Format:
+# overrides:
+#   table_name.column_name:
+#     tag: PII_HIGH
+#     sub_type: pan
+#     reason: "Confirmed by data steward"
+overrides: {}
