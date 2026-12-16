@@ -1,0 +1,45 @@
+version: 1
+roles:
+  Admin:
+    default: show
+    tags:
+      PII_HIGH:
+        default: show
+      PII_MEDIUM:
+        default: show
+      FINANCIAL_CONFIDENTIAL:
+        default: show
+      FREE_TEXT:
+        default: show
+      NONE:
+        default: show
+
+  Support:
+    default: redact
+    tags:
+      PII_HIGH:
+        default: partial
+      PII_MEDIUM:
+        default: partial
+      FINANCIAL_CONFIDENTIAL:
+        default: band
+      FREE_TEXT:
+        default: scrub
+      NONE:
+        default: show
+
+  Analyst:
+    default: redact
+    tags:
+      PII_HIGH:
+        default: hash
+      PII_MEDIUM:
+        default: redact
+        sub_types:
+          dob: band
+      FINANCIAL_CONFIDENTIAL:
+        default: band
+      FREE_TEXT:
+        default: redact
+      NONE:
+        default: show
