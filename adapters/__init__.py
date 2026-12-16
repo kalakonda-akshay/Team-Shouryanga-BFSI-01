@@ -1,6 +1,7 @@
 """Database adapter package."""
 
 from adapters.base import ColumnInfo, DatabaseAdapter
+from adapters.postgres_adapter import PostgresAdapter
 from adapters.sqlite_adapter import SQLiteAdapter
 
-__all__ = ["ColumnInfo", "DatabaseAdapter", "SQLiteAdapter"]
+__all__ = ["ColumnInfo", "DatabaseAdapter", "PostgresAdapter", "SQLiteAdapter"]
