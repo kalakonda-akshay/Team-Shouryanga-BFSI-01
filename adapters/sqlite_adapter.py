@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from adapters.base import ColumnInfo, DatabaseAdapter
+from policy.masks import mask_band, mask_hash, mask_partial, mask_redact, mask_scrub
 
 
 class SQLiteAdapter(DatabaseAdapter):
@@ -22,6 +23,15 @@ class SQLiteAdapter(DatabaseAdapter):
         uri = f"file:{path.as_posix()}?mode=ro"
         self._conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
         self._conn.execute("PRAGMA query_only = ON;")
+        self._register_mask_functions()
+
+    def _register_mask_functions(self) -> None:
+        """Register deterministic masking UDFs so masking runs inside SQLite."""
+        self._conn.create_function("mask_partial", 2, mask_partial, deterministic=True)
+        self._conn.create_function("mask_hash", 1, mask_hash, deterministic=True)
+        self._conn.create_function("mask_band", 2, mask_band, deterministic=True)
+        self._conn.create_function("mask_scrub", 1, mask_scrub, deterministic=True)
+        self._conn.create_function("mask_redact", 1, mask_redact, deterministic=True)
 
     def list_tables(self) -> list[str]:
         cur = self._conn.execute(
