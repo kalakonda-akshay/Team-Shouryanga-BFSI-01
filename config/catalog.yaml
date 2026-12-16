@@ -1,6 +1,6 @@
 version: 1
 dialect: sqlite
-scanned_at: '2026-12-16T13:00:42.898232+00:00'
+scanned_at: '2026-12-16T13:36:25.576824+00:00'
 tables:
   accounts:
     columns:
