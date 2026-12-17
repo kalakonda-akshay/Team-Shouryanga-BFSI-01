@@ -39,8 +39,13 @@ _ADDRESS_RE = re.compile(
 
 
 def get_masking_salt() -> str:
-    """Return the secret salt from environment variables."""
-    return os.environ.get("MASKING_SALT", "default_dev_salt_change_me")
+    """Return the secret salt from environment variables, refusing if missing."""
+    salt = os.environ.get("MASKING_SALT", "").strip()
+    if not salt:
+        raise RuntimeError(
+            "MASKING_SALT environment variable is required and must be non-empty."
+        )
+    return salt
 
 
 def mask_redact(value: Any) -> str | None:

@@ -209,6 +209,35 @@ def test_projection_pruning_and_early_unmasked_filter(gateway: MaskingGateway) -
     assert leak_res.row_count == 0
 
 
+def test_refuses_to_start_without_masking_salt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("MASKING_SALT", raising=False)
+    adapter = SQLiteAdapter(DB_PATH)
+    try:
+        with pytest.raises(RuntimeError, match="MASKING_SALT"):
+            MaskingGateway(
+                adapter,
+                load_catalog("config/catalog.yaml"),
+                load_policy("config/policy.yaml"),
+                AuditLogger(tmp_path / "a.jsonl"),
+            )
+    finally:
+        adapter.close()
+
+
+def test_audit_log_strips_literals_from_sql(gateway: MaskingGateway) -> None:
+    real_card = _get_real_card(gateway)
+    gateway.execute(
+        f'SELECT "CARD_REF" FROM cards WHERE "CARD_NO" = \'{real_card}\'',
+        user="analyst_kavya",
+        role="Analyst",
+    )
+    log_text = gateway.audit_logger.log_path.read_text(encoding="utf-8")
+    assert real_card not in log_text
+    assert "saffron_dev_salt" not in log_text
+
+
 def test_underlying_table_unchanged_after_queries(gateway: MaskingGateway) -> None:
     before = gateway.adapter.execute_readonly(
         'SELECT COUNT(*), MIN("CARD_NO"), MAX("CARD_NO") FROM cards'

@@ -3,10 +3,32 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+import sqlglot
+from sqlglot import exp
+
+
+def sanitize_sql_for_audit(sql: str | None) -> str | None:
+    """Replace all string and numeric literals in SQL so audit logs never hold raw values or salts."""
+    if sql is None:
+        return None
+    try:
+        parsed = sqlglot.parse_one(sql)
+        tree = parsed.copy()
+        for lit in list(tree.find_all(exp.Literal)):
+            if lit.is_string:
+                lit.replace(exp.Literal.string("?"))
+            else:
+                lit.replace(exp.Placeholder())
+        return tree.sql()
+    except Exception:
+        cleaned = re.sub(r"'[^']*'", "'?'", sql)
+        return re.sub(r"\b\d+(?:\.\d+)?\b", "?", cleaned)
 
 
 @dataclass(frozen=True)
@@ -53,8 +75,8 @@ class AuditLogger:
             role=role,
             dialect=dialect,
             status=status,
-            original_query=original_query,
-            rewritten_query=rewritten_query,
+            original_query=sanitize_sql_for_audit(original_query) or "",
+            rewritten_query=sanitize_sql_for_audit(rewritten_query),
             tables=sorted(set(tables)),
             row_count=row_count,
             latency_ms=round(latency_ms, 2),

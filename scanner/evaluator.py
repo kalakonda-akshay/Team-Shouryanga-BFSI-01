@@ -8,6 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from dotenv import load_dotenv
+
+load_dotenv()
 
 from adapters.sqlite_adapter import SQLiteAdapter
 from audit.logger import AuditLogger

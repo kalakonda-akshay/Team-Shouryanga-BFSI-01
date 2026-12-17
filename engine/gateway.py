@@ -10,6 +10,7 @@ from adapters.base import DatabaseAdapter
 from audit.logger import AuditLogger
 from engine.rewriter import rewrite_query
 from engine.validator import QueryValidationError, validate_aggregates, validate_query
+from policy.masks import get_masking_salt
 from policy.policy_loader import Policy
 
 
@@ -39,6 +40,7 @@ class MaskingGateway:
         self.catalog = catalog
         self.policy = policy
         self.audit_logger = audit_logger or AuditLogger()
+        get_masking_salt()
 
     def execute(self, sql: str, user: str, role: str) -> QueryResult:
         """Validate, rewrite, execute, and audit a single SELECT query."""
