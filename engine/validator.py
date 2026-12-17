@@ -158,6 +158,140 @@ def validate_query(
 
 
 _RESTRICTED_AGGREGATES = (exp.Sum, exp.Avg, exp.Min, exp.Max)
+_SUM_AVG_AGGREGATES = (exp.Sum, exp.Avg)
+
+
+def _merge_action(a: str, b: str) -> str:
+    """Combine two masking actions conservatively (non-show overrides show)."""
+    if a == "show":
+        return b
+    if b == "show":
+        return a
+    if "band" in (a, b):
+        return "band"
+    if "hash" in (a, b):
+        return "hash"
+    return a
+
+
+def _table_col_actions(
+    table_name: str, catalog: dict[str, Any], policy: Any, role: str
+) -> dict[str, str]:
+    cols = catalog.get("tables", {}).get(table_name, {}).get("columns", {})
+    return {
+        cname.lower(): policy.resolve_action(role, meta.get("tag"), meta.get("sub_type", "general"))
+        for cname, meta in cols.items()
+    }
+
+
+def _inspect_select_aggregates(
+    node: exp.Expression,
+    cte_outputs: dict[str, dict[str, str]],
+    catalog: dict[str, Any],
+    policy: Any,
+    role: str,
+) -> dict[str, str]:
+    """Recursively validate aggregates and return {output_col_lower: action} for `node`."""
+    if isinstance(node, exp.Union):
+        left_out = _inspect_select_aggregates(node.left, cte_outputs, catalog, policy, role)
+        right_out = _inspect_select_aggregates(node.right, cte_outputs, catalog, policy, role)
+        merged = dict(left_out)
+        for k, v in right_out.items():
+            merged[k] = _merge_action(merged.get(k, "show"), v)
+        return merged
+
+    if not isinstance(node, exp.Select):
+        return {}
+
+    local_ctes = dict(cte_outputs)
+    with_clause = node.args.get("with_")
+    if with_clause is not None:
+        for cte in with_clause.expressions:
+            alias = (cte.alias_or_name or "").lower()
+            if alias and cte.this is not None:
+                local_ctes[alias] = _inspect_select_aggregates(
+                    cte.this, local_ctes, catalog, policy, role
+                )
+
+    catalog_tables = {t.lower(): t for t in catalog.get("tables", {}).keys()}
+    alias_actions: dict[str, dict[str, str]] = {}
+    all_actions: dict[str, str] = {}
+
+    # Collect sources in this SELECT's immediate FROM / JOIN
+    for sub in node.find_all(exp.Subquery):
+        if sub.find_ancestor(exp.Select) is not node:
+            continue
+        if sub.this is not None:
+            sub_out = _inspect_select_aggregates(sub.this, local_ctes, catalog, policy, role)
+            s_alias = (sub.alias_or_name or "").lower()
+            if s_alias:
+                alias_actions[s_alias] = sub_out
+            for k, v in sub_out.items():
+                all_actions[k] = _merge_action(all_actions.get(k, "show"), v)
+
+    for tbl in node.find_all(exp.Table):
+        if tbl.find_ancestor(exp.Select) is not node:
+            continue
+        t_lower = (tbl.name or "").lower()
+        t_alias = (tbl.alias_or_name or t_lower).lower()
+        if t_lower in local_ctes and not tbl.db:
+            t_out = local_ctes[t_lower]
+        elif t_lower in catalog_tables:
+            t_out = _table_col_actions(catalog_tables[t_lower], catalog, policy, role)
+        else:
+            continue
+        alias_actions[t_alias] = t_out
+        for k, v in t_out.items():
+            all_actions[k] = _merge_action(all_actions.get(k, "show"), v)
+
+    # Also inspect any nested scalar/WHERE subqueries inside this SELECT
+    for sub in node.find_all(exp.Subquery):
+        if sub.find_ancestor(exp.Select) is node and sub.parent not in (
+            node.args.get("from_"),
+            *(node.args.get("joins") or []),
+        ):
+            if sub.this is not None:
+                _inspect_select_aggregates(sub.this, local_ctes, catalog, policy, role)
+
+    # Check aggregates belonging directly to this SELECT
+    for agg in node.find_all(*_RESTRICTED_AGGREGATES):
+        if agg.find_ancestor(exp.Select) is not node:
+            continue
+        agg_name = (agg.sql_name() or type(agg).__name__).upper()
+        for col in agg.find_all(exp.Column):
+            if col.table:
+                action = alias_actions.get(col.table.lower(), {}).get(col.name.lower(), "redact")
+            else:
+                action = all_actions.get(col.name.lower(), "show")
+
+            if isinstance(agg, _SUM_AVG_AGGREGATES) and action != "show":
+                raise QueryValidationError(
+                    f"Aggregate {agg_name}() is not allowed on masked ({action}) column '{col.name}'."
+                )
+            if action in {"band", "hash"}:
+                raise QueryValidationError(
+                    f"Aggregate {agg_name}() is not allowed on {action}-masked column '{col.name}'."
+                )
+
+    # Compute output column actions for outer queries / CTEs
+    out_actions: dict[str, str] = {}
+    for expr in node.expressions:
+        if isinstance(expr, exp.Star):
+            for k, v in all_actions.items():
+                out_actions[k] = _merge_action(out_actions.get(k, "show"), v)
+            continue
+        out_name = (expr.alias_or_name or "").lower()
+        if not out_name:
+            continue
+        col_action = "show"
+        for col in expr.find_all(exp.Column):
+            if col.table:
+                act = alias_actions.get(col.table.lower(), {}).get(col.name.lower(), "redact")
+            else:
+                act = all_actions.get(col.name.lower(), "show")
+            col_action = _merge_action(col_action, act)
+        out_actions[out_name] = col_action
+    return out_actions
 
 
 def validate_aggregates(
@@ -167,37 +301,7 @@ def validate_aggregates(
     policy: Any,
     role: str,
 ) -> None:
-    """Reject SUM/AVG/MIN/MAX on banded or hashed columns for non-Admin roles."""
+    """Reject SUM/AVG on any masked column and MIN/MAX on banded/hashed columns for non-Admins."""
     if policy.is_admin(role):
         return
-
-    catalog_tables = {t.lower(): t for t in catalog.get("tables", {}).keys()}
-    alias_to_table: dict[str, str] = {}
-    for tbl in ast.find_all(exp.Table):
-        t_lower = (tbl.name or "").lower()
-        if t_lower in catalog_tables:
-            canonical = catalog_tables[t_lower]
-            alias_to_table[(tbl.alias_or_name or canonical).lower()] = canonical
-
-    def _col_action(table_name: str, col_name: str) -> str | None:
-        cols = catalog.get("tables", {}).get(table_name, {}).get("columns", {})
-        for cname, meta in cols.items():
-            if cname.lower() == col_name.lower():
-                return policy.resolve_action(role, meta.get("tag"), meta.get("sub_type", "general"))
-        return None
-
-    for agg in ast.find_all(*_RESTRICTED_AGGREGATES):
-        agg_name = (agg.sql_name() or type(agg).__name__).upper()
-        for col in agg.find_all(exp.Column):
-            if col.table:
-                target_table = alias_to_table.get(col.table.lower())
-                candidate_tables = [target_table] if target_table else []
-            else:
-                candidate_tables = list(dict.fromkeys(tables))
-
-            for tname in candidate_tables:
-                action = _col_action(tname, col.name)
-                if action in {"band", "hash"}:
-                    raise QueryValidationError(
-                        f"Aggregate {agg_name}() is not allowed on {action}-masked column '{col.name}'."
-                    )
+    _inspect_select_aggregates(ast, {}, catalog, policy, role)

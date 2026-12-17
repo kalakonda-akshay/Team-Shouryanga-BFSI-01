@@ -66,6 +66,11 @@ def test_attack_aliases_select_star_concat_substr_case_max(gateway: MaskingGatew
         ("Analyst", "SELECT MAX(curr_bal) FROM accounts"),
         ("Analyst", 'SELECT MAX("CARD_NO") FROM cards'),
         ("Analyst", 'SELECT MIN("CARD_NO") FROM cards'),
+        ("Support", "SELECT SUM(cust_nm) FROM customers"),
+        ("Support", "SELECT AVG(ticket_text) FROM support_tickets"),
+        ("Support", "SELECT SUM(b) FROM (SELECT curr_bal AS b FROM accounts) sub"),
+        ("Analyst", "WITH t AS (SELECT curr_bal AS b FROM accounts) SELECT AVG(b) FROM t"),
+        ("Support", "WITH t AS (SELECT cust_nm AS n FROM customers) SELECT SUM(n) FROM t"),
     ],
 )
 def test_aggregate_on_banded_or_hashed_column_rejected(
@@ -139,6 +144,12 @@ def test_cte_shadowing_real_table_rejected(gateway: MaskingGateway) -> None:
             'WITH cards AS (SELECT "CARD_NO" FROM cards LIMIT 5) SELECT * FROM cards',
             user="analyst_kavya",
             role="Analyst",
+        )
+    with pytest.raises(QueryValidationError, match="shadows"):
+        gateway.execute(
+            'SELECT "CARD_NO", (SELECT x FROM (WITH cards AS (SELECT 1 AS x) SELECT x FROM cards)) FROM cards',
+            user="support_ravi",
+            role="Support",
         )
 
 
