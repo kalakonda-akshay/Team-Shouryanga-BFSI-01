@@ -10,32 +10,52 @@ from typing import Any
 
 REDACTED_TOKEN = "[REDACTED]"
 
-_SCRUB_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("[REDACTED_CARD]", re.compile(r"\b\d{4}(?:[ \-./_]?\d{4}){2,3}(?:[ \-./_]?\d{1,4})?\b")),
-    ("[REDACTED_PAN]", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")),
-    ("[REDACTED_AADHAAR]", re.compile(r"\b\d{4}[\s./-]?\d{4}[\s./-]?\d{4}\b")),
-    ("[REDACTED_SSN]", re.compile(r"\b\d{3}[-\s]\d{2}[-\s]\d{4}\b")),
-    ("[REDACTED_EMAIL]", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
-    ("[REDACTED_UPI]", re.compile(r"\b[A-Za-z0-9._-]{2,}@[a-zA-Z]{3,}\b")),
-    ("[REDACTED_PHONE]", re.compile(r"(?:\+91[\s-]?)?\b0?[6-9]\d{4}[\s-]?\d{5}\b")),
-    ("[REDACTED_ACCOUNT]", re.compile(r"\b\d{10,18}\b")),
+# Single source of truth for free-text scrub rules across Python/SQLite, PostgreSQL, and MySQL.
+# Placeholders: {WB} = word boundary (\b in Python/MySQL, \y in Postgres), {WS} = whitespace (\s or [[:space:]]).
+SCRUB_RULE_SPECS: list[tuple[str, str, bool]] = [
+    ("[REDACTED_CARD]", r"{WB}[0-9]{4}(?:[ ./_-]?[0-9]{4}){2,3}(?:[ ./_-]?[0-9]{1,4})?{WB}", False),
+    ("[REDACTED_PAN]", r"{WB}[A-Z]{5}[0-9]{4}[A-Z]{WB}", False),
+    ("[REDACTED_AADHAAR]", r"{WB}[0-9]{4}[{WS}./-]?[0-9]{4}[{WS}./-]?[0-9]{4}{WB}", False),
+    ("[REDACTED_SSN]", r"{WB}[0-9]{3}[-{WS}][0-9]{2}[-{WS}][0-9]{4}{WB}", False),
+    ("[REDACTED_EMAIL]", r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", False),
+    ("[REDACTED_UPI]", r"[A-Za-z0-9._-]{2,}@[a-zA-Z]{3,}", False),
+    ("[REDACTED_PHONE]", r"(?:\+91[{WS}-]?)?{WB}0?[6-9][0-9]{4}[{WS}-]?[0-9]{5}{WB}", False),
+    ("[REDACTED_ACCOUNT]", r"{WB}[0-9]{10,18}{WB}", False),
+    (
+        r"\1[REDACTED_ADDRESS]",
+        r"((?:address{WS}+(?:to|is|:)|shifted{WS}+to|residing{WS}+at){WS}+)([^\r\n.]*?{WB}[0-9]{6}{WB}|[^\r\n.,]+(?:,{WS}*[^\r\n.,]+){1,4})",
+        True,
+    ),
+    (
+        r"\1[REDACTED_NAME]",
+        r"((?:Regards|Thanks|Thank you|Sincerely){WS}*,?{WS}*[\r\n]+{WS}*|\n{WS}*-{WS}*)([A-Z][a-z]+(?:{WS}+[A-Z][a-z]+){0,2})",
+        True,
+    ),
+    (
+        r"\1[REDACTED_NAME]",
+        r"((?:Joint{WS}+holder|POA{WS}+holder|Nominee|Customer){WS}*:?{WS}+)([A-Z][a-z]+(?:{WS}+[A-Z][a-z]+){0,2})",
+        True,
+    ),
+    (
+        r'\1"[REDACTED]"',
+        r'("(?:father_name|pita_nm|name|email|phone|mobile)"{WS}*:{WS}*)"[^"]*"',
+        True,
+    ),
 ]
 
-_NAME_SIG_RE = re.compile(
-    r"((?:Regards|Thanks|Thank you|Sincerely)\s*,?\s*[\r\n]+\s*|\n\s*-\s*)"
-    r"([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})",
-    flags=re.IGNORECASE,
-)
-_NAME_HOLDER_RE = re.compile(
-    r"((?:Joint\s+holder|POA\s+holder|Nominee|Customer)\s*:?\s+)"
-    r"([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})",
-    flags=re.IGNORECASE,
-)
-_ADDRESS_RE = re.compile(
-    r"((?:address\s+(?:to|is|:)|shifted\s+to|residing\s+at)\s+)"
-    r"([^\r\n.]*?\b\d{6}\b|[^\r\n.,]+(?:,\s*[^\r\n.,]+){1,4})",
-    flags=re.IGNORECASE,
-)
+
+def _compile_python_scrub_rules() -> list[tuple[str, re.Pattern[str]]]:
+    compiled: list[tuple[str, re.Pattern[str]]] = []
+    for repl, raw_pat, ignore_case in SCRUB_RULE_SPECS:
+        pat = raw_pat.replace("{WB}", r"\b").replace("{WS}", r"\s")
+        # Fix character-class [{WS}-] -> [\s-] when {WS} is inside [...]
+        pat = pat.replace(r"[\s", r"[\s")
+        flags = re.IGNORECASE if ignore_case else 0
+        compiled.append((repl, re.compile(pat, flags=flags)))
+    return compiled
+
+
+_COMPILED_SCRUB_RULES = _compile_python_scrub_rules()
 
 
 def get_masking_salt() -> str:
@@ -186,18 +206,8 @@ def mask_scrub(value: Any) -> str | None:
     if value is None:
         return None
     text = str(value)
-    for replacement, pattern in _SCRUB_PATTERNS:
+    for replacement, pattern in _COMPILED_SCRUB_RULES:
         text = pattern.sub(replacement, text)
-    text = _ADDRESS_RE.sub(r"\1[REDACTED_ADDRESS]", text)
-    text = _NAME_SIG_RE.sub(r"\1[REDACTED_NAME]", text)
-    text = _NAME_HOLDER_RE.sub(r"\1[REDACTED_NAME]", text)
-    # Also scrub JSON "father_name": "..." style values
-    text = re.sub(
-        r'("(?:father_name|pita_nm|name|email|phone|mobile)"\s*:\s*)"[^"]*"',
-        r'\1"[REDACTED]"',
-        text,
-        flags=re.IGNORECASE,
-    )
     return text
 
 

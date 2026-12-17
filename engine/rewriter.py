@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlglot import exp
 
-from policy.masks import REDACTED_TOKEN, get_masking_salt
+from policy.masks import REDACTED_TOKEN, SCRUB_RULE_SPECS, get_masking_salt
 from policy.policy_loader import Policy
 
 
@@ -80,37 +80,31 @@ def _postgres_partial_sql(col_sql: str, sub_type: str) -> str:
     return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE '***' END"
 
 
-def _postgres_scrub_sql(col_sql: str) -> str:
-    expr = f"CAST({col_sql} AS TEXT)"
-    expr = f"REGEXP_REPLACE({expr}, '\\y\\d{{4}}(?:[ ./_-]?\\d{{4}}){{2,3}}(?:[ ./_-]?\\d{{1,4}})?\\y', '[REDACTED_CARD]', 'g')"
-    expr = f"REGEXP_REPLACE({expr}, '\\y[A-Z]{{5}}\\d{{4}}[A-Z]\\y', '[REDACTED_PAN]', 'g')"
-    expr = f"REGEXP_REPLACE({expr}, '\\y\\d{{4}}[\\s./-]?\\d{{4}}[\\s./-]?\\d{{4}}\\y', '[REDACTED_AADHAAR]', 'g')"
-    expr = f"REGEXP_REPLACE({expr}, '\\y\\d{{3}}[-\\s]\\d{{2}}[-\\s]\\d{{4}}\\y', '[REDACTED_SSN]', 'g')"
-    expr = f"REGEXP_REPLACE({expr}, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{{2,}}', '[REDACTED_EMAIL]', 'g')"
-    expr = f"REGEXP_REPLACE({expr}, '[A-Za-z0-9._-]{{2,}}@[a-zA-Z]{{3,}}', '[REDACTED_UPI]', 'g')"
-    expr = f"REGEXP_REPLACE({expr}, '(?:\\+91[\\s-]?)?\\y0?[6-9]\\d{{4}}[\\s-]?\\d{{5}}\\y', '[REDACTED_PHONE]', 'g')"
-    expr = f"REGEXP_REPLACE({expr}, '\\y\\d{{10,18}}\\y', '[REDACTED_ACCOUNT]', 'g')"
-    expr = (
-        f"REGEXP_REPLACE({expr}, "
-        f"'((?:address\\s+(?:to|is|:)|shifted\\s+to|residing\\s+at)\\s+)([^\\r\\n.]*?\\y\\d{{6}}\\y|[^\\r\\n.,]+(?:,\\s*[^\\r\\n.,]+){{1,4}})', "
-        f"'\\1[REDACTED_ADDRESS]', 'gi')"
-    )
-    expr = (
-        f"REGEXP_REPLACE({expr}, "
-        f"'((?:Regards|Thanks|Thank you|Sincerely)\\s*,?\\s*[\\r\\n]+\\s*|\\n\\s*-\\s*)([A-Z][a-z]+(?:\\s+[A-Z][a-z]+){{0,2}})', "
-        f"'\\1[REDACTED_NAME]', 'gi')"
-    )
-    expr = (
-        f"REGEXP_REPLACE({expr}, "
-        f"'((?:Joint\\s+holder|POA\\s+holder|Nominee|Customer)\\s*:?\\s+)([A-Z][a-z]+(?:\\s+[A-Z][a-z]+){{0,2}})', "
-        f"'\\1[REDACTED_NAME]', 'gi')"
-    )
-    expr = (
-        f"REGEXP_REPLACE({expr}, "
-        f"'(\"(?:father_name|pita_nm|name|email|phone|mobile)\"\\s*:\\s*)\"[^\"]*\"', "
-        f"'\\1\"[REDACTED]\"', 'gi')"
-    )
+def _build_sql_scrub(col_sql: str, dialect: str) -> str:
+    """Generate dialect-specific nested REGEXP_REPLACE from shared SCRUB_RULE_SPECS."""
+    cast_type = "CHAR" if dialect == "mysql" else "TEXT"
+    expr = f"CAST({col_sql} AS {cast_type})"
+    wb = r"\y" if dialect == "postgres" else r"\\b"
+    ws = r"\s" if dialect == "postgres" else r"[[:space:]]"
+    for repl, raw_pat, ignore_case in SCRUB_RULE_SPECS:
+        pat = raw_pat.replace("{WB}", wb).replace("{WS}", ws)
+        if dialect == "mysql":
+            pat = pat.replace(r"\r", r"\\r").replace(r"\n", r"\\n").replace(r"\.", r"\\.")
+            mysql_repl = repl.replace(r"\1", "$1")
+            safe_pat = _escape_sql_literal(pat)
+            safe_repl = _escape_sql_literal(mysql_repl)
+            match_opt = ", 1, 0, 'i'" if ignore_case else ""
+            expr = f"REGEXP_REPLACE({expr}, '{safe_pat}', '{safe_repl}'{match_opt})"
+        else:
+            safe_pat = _escape_sql_literal(pat)
+            safe_repl = _escape_sql_literal(repl)
+            flags = "gi" if ignore_case else "g"
+            expr = f"REGEXP_REPLACE({expr}, '{safe_pat}', '{safe_repl}', '{flags}')"
     return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE {expr} END"
+
+
+def _postgres_scrub_sql(col_sql: str) -> str:
+    return _build_sql_scrub(col_sql, "postgres")
 
 
 def _quote_ident(name: str, dialect: str) -> str:
@@ -159,13 +153,7 @@ def _mysql_partial_sql(col_sql: str, sub_type: str) -> str:
 
 
 def _mysql_scrub_sql(col_sql: str) -> str:
-    expr = f"CAST({col_sql} AS CHAR)"
-    expr = f"REGEXP_REPLACE({expr}, '\\\\b[0-9]{{4}}([ ./_-]?[0-9]{{4}}){{2,3}}([ ./_-]?[0-9]{{1,4}})?\\\\b', '[REDACTED_CARD]')"
-    expr = f"REGEXP_REPLACE({expr}, '\\\\b[A-Z]{{5}}[0-9]{{4}}[A-Z]\\\\b', '[REDACTED_PAN]')"
-    expr = f"REGEXP_REPLACE({expr}, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\\\.[A-Za-z]{{2,}}', '[REDACTED_EMAIL]')"
-    expr = f"REGEXP_REPLACE({expr}, '(\\\\+91[[:space:]-]?)?\\\\b0?[6-9][0-9]{{4}}[[:space:]-]?[0-9]{{5}}\\\\b', '[REDACTED_PHONE]')"
-    expr = f"REGEXP_REPLACE({expr}, '\\\\b[0-9]{{10,18}}\\\\b', '[REDACTED_ACCOUNT]')"
-    return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE {expr} END"
+    return _build_sql_scrub(col_sql, "mysql")
 
 
 def _mask_column_sql(

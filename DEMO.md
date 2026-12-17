@@ -45,8 +45,8 @@
 7. **Does your Aadhaar detector require the Verhoeff check digit?**
    No, because synthetic/test Aadhaar numbers often fail Verhoeff deliberately.
 8. **What is your scanner accuracy on a schema it has never seen before?**
-   On Saffron Bank it scores `120/120` (`100%`). On a second test schema with completely opaque column names (`f1`..`f14`), it scored `12/15` (`100%` precision, `75%` recall), missing unlabelled DOBs, plain names, and plain floats.
+   On Saffron Bank it scores `120/120` (`100%`). On our second test schema with completely opaque column names (`f1`..`f14`), after adding value-distribution heuristics for opaque headers (birth-year range, Title-Case multi-word names, and currency-scale decimals), it also scores `15/15` (`100%` precision, `100%` recall).
 9. **Is the underlying database ever modified?**
    No. Both adapters open strictly read-only connections (`?mode=ro` + `PRAGMA query_only=ON` in SQLite; `default_transaction_read_only=on` in PostgreSQL), and `pytest` verifies table contents before and after.
 10. **How would you add MySQL or row-level branch filtering during the on-site round?**
-    MySQL needs only a new `MySQLAdapter` in `adapters/` and dialect expressions in `engine/rewriter.py`; row-level branch access plugs into `_build_masked_subquery` as an injected `WHERE branch_code = ...` predicate.
+    We already built both: `MySQLAdapter` in `adapters/mysql_adapter.py` with MySQL dialect expressions in `engine/rewriter.py`, and row-level branch scoping (`row_filter`) injected inside `_build_masked_subquery` via `branch_code` / `home_branch` (verified in `tests/test_upgrades.py`).
