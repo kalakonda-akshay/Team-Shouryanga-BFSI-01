@@ -9,7 +9,7 @@ from typing import Any
 from adapters.base import DatabaseAdapter
 from audit.logger import AuditLogger
 from engine.rewriter import rewrite_query
-from engine.validator import QueryValidationError, validate_query
+from engine.validator import QueryValidationError, validate_aggregates, validate_query
 from policy.policy_loader import Policy
 
 
@@ -61,6 +61,13 @@ class MaskingGateway:
 
         try:
             validated = validate_query(sql, self.catalog, dialect=self.adapter.dialect)
+            validate_aggregates(
+                validated.ast,
+                validated.tables,
+                self.catalog,
+                self.policy,
+                role,
+            )
         except QueryValidationError as exc:
             latency = (time.perf_counter() - t0) * 1000
             self.audit_logger.log(

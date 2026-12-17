@@ -44,7 +44,6 @@ def test_attack_aliases_select_star_concat_substr_case_max(gateway: MaskingGatew
         'SELECT "CARD_NO" || \'\' AS c FROM cards LIMIT 5',
         'SELECT SUBSTR("CARD_NO", 1, 8) AS p FROM cards LIMIT 5',
         f'SELECT CASE WHEN "CARD_NO" = \'{real_card}\' THEN \'FOUND\' ELSE \'NO\' END FROM cards LIMIT 5',
-        'SELECT MAX("CARD_NO") FROM cards',
         'SELECT "CARD_NO" FROM (SELECT "CARD_NO" FROM cards LIMIT 5) sub',
         'WITH c AS (SELECT "CARD_NO" FROM cards LIMIT 5) SELECT * FROM c',
         'SELECT "CARD_NO" AS val FROM cards LIMIT 3 UNION ALL SELECT pan_no AS val FROM kyc_records WHERE pan_no IS NOT NULL LIMIT 3',
@@ -56,6 +55,24 @@ def test_attack_aliases_select_star_concat_substr_case_max(gateway: MaskingGatew
         assert digits_only not in flat
         assert prefix8 not in flat
         assert "FOUND" not in flat
+
+
+@pytest.mark.parametrize(
+    "role,sql",
+    [
+        ("Support", "SELECT SUM(curr_bal) FROM accounts"),
+        ("Support", "SELECT AVG(curr_bal) FROM accounts"),
+        ("Analyst", "SELECT MIN(curr_bal) FROM accounts"),
+        ("Analyst", "SELECT MAX(curr_bal) FROM accounts"),
+        ("Analyst", 'SELECT MAX("CARD_NO") FROM cards'),
+        ("Analyst", 'SELECT MIN("CARD_NO") FROM cards'),
+    ],
+)
+def test_aggregate_on_banded_or_hashed_column_rejected(
+    gateway: MaskingGateway, role: str, sql: str
+) -> None:
+    with pytest.raises(QueryValidationError, match="not allowed on"):
+        gateway.execute(sql, user="tester", role=role)
 
 
 @pytest.mark.parametrize("role", ["Support", "Analyst"])

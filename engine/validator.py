@@ -153,3 +153,49 @@ def validate_query(
         referenced_tables.append(catalog_tables[tbl_name])
 
     return ValidatedQuery(ast=ast, tables=referenced_tables, cte_names=cte_names)
+
+
+_RESTRICTED_AGGREGATES = (exp.Sum, exp.Avg, exp.Min, exp.Max)
+
+
+def validate_aggregates(
+    ast: exp.Expression,
+    tables: list[str],
+    catalog: dict[str, Any],
+    policy: Any,
+    role: str,
+) -> None:
+    """Reject SUM/AVG/MIN/MAX on banded or hashed columns for non-Admin roles."""
+    if policy.is_admin(role):
+        return
+
+    catalog_tables = {t.lower(): t for t in catalog.get("tables", {}).keys()}
+    alias_to_table: dict[str, str] = {}
+    for tbl in ast.find_all(exp.Table):
+        t_lower = (tbl.name or "").lower()
+        if t_lower in catalog_tables:
+            canonical = catalog_tables[t_lower]
+            alias_to_table[(tbl.alias_or_name or canonical).lower()] = canonical
+
+    def _col_action(table_name: str, col_name: str) -> str | None:
+        cols = catalog.get("tables", {}).get(table_name, {}).get("columns", {})
+        for cname, meta in cols.items():
+            if cname.lower() == col_name.lower():
+                return policy.resolve_action(role, meta.get("tag"), meta.get("sub_type", "general"))
+        return None
+
+    for agg in ast.find_all(*_RESTRICTED_AGGREGATES):
+        agg_name = (agg.sql_name() or type(agg).__name__).upper()
+        for col in agg.find_all(exp.Column):
+            if col.table:
+                target_table = alias_to_table.get(col.table.lower())
+                candidate_tables = [target_table] if target_table else []
+            else:
+                candidate_tables = list(dict.fromkeys(tables))
+
+            for tname in candidate_tables:
+                action = _col_action(tname, col.name)
+                if action in {"band", "hash"}:
+                    raise QueryValidationError(
+                        f"Aggregate {agg_name}() is not allowed on {action}-masked column '{col.name}'."
+                    )
