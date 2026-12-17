@@ -184,6 +184,31 @@ def test_audit_log_records_without_row_values(gateway: MaskingGateway) -> None:
     assert entries[0]["status"] == "allowed"
 
 
+def test_projection_pruning_and_early_unmasked_filter(gateway: MaskingGateway) -> None:
+    sql = "SELECT c.customer_id, c.cust_nm FROM customers c WHERE c.city = 'Mumbai' LIMIT 5"
+    res = gateway.execute(sql, user="support_ravi", role="Support")
+    assert res.row_count == 5
+    # Unused sensitive columns must not be projected/masked in the rewritten SQL
+    assert "emailid" not in res.rewritten_sql
+    assert "pita_nm" not in res.rewritten_sql
+    # Unmasked filter on city ('show') must be pushed inside the inner subquery
+    inner_part = res.rewritten_sql.split("AS \"c\"")[0]
+    assert "Mumbai" in inner_part
+
+    # Masked column filter must NOT leak and must return 0 rows
+    real_name = gateway.execute(
+        "SELECT cust_nm FROM customers WHERE city = 'Mumbai' LIMIT 1",
+        user="admin_anita",
+        role="Admin",
+    ).rows[0][0]
+    leak_res = gateway.execute(
+        f"SELECT c.customer_id FROM customers c WHERE c.city = 'Mumbai' AND c.cust_nm = '{real_name}'",
+        user="support_ravi",
+        role="Support",
+    )
+    assert leak_res.row_count == 0
+
+
 def test_underlying_table_unchanged_after_queries(gateway: MaskingGateway) -> None:
     before = gateway.adapter.execute_readonly(
         'SELECT COUNT(*), MIN("CARD_NO"), MAX("CARD_NO") FROM cards'

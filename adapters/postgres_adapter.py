@@ -67,7 +67,10 @@ class PostgresAdapter(DatabaseAdapter):
         self, sql: str, params: Sequence[Any] | None = None
     ) -> tuple[list[str], list[tuple[Any, ...]]]:
         with self._conn.cursor() as cur:
-            cur.execute(sql, params or ())
+            if params:
+                cur.execute(sql, params)
+            else:
+                cur.execute(sql)
             columns = [desc.name for desc in cur.description] if cur.description else []
             rows = cur.fetchall()
             return columns, rows

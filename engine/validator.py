@@ -127,6 +127,8 @@ def validate_query(
 
     # Validate functions against allow-list
     for func in ast.find_all(exp.Func):
+        if isinstance(func, (exp.Connector, exp.Not)):
+            continue
         fname = (func.sql_name() or func.name or "").upper()
         if fname not in ALLOWED_FUNCTIONS:
             raise QueryValidationError(f"Function '{fname}' is not in the allow-list.")

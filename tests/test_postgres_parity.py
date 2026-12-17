@@ -7,6 +7,9 @@ from pathlib import Path
 
 import pytest
 import sqlglot
+from dotenv import load_dotenv
+
+load_dotenv()
 
 from adapters.sqlite_adapter import SQLiteAdapter
 from audit.logger import AuditLogger
@@ -107,9 +110,22 @@ def test_postgres_live_parity_with_sqlite(tmp_path: Path) -> None:
             assert pg_res.row_count == sq_res.row_count == 5
             assert pg_res.columns == sq_res.columns
             if role == "Analyst":
-                # Salted hash must match identically across SQLite and PostgreSQL
+                # Keyed HMAC-SHA256 hash must match identically across SQLite and PostgreSQL
                 assert pg_res.rows[0][1] == sq_res.rows[0][1]
                 assert pg_res.rows[0][2] == sq_res.rows[0][2] == "[REDACTED]"
+
+        # Parity on Support free-text scrubbing (ticket_text + kyc_meta JSON)
+        ticket_sql = "SELECT ticket_id, ticket_text FROM support_tickets ORDER BY ticket_id LIMIT 10"
+        pg_t = pg_gw.execute(ticket_sql, user="parity", role="Support")
+        sq_t = sq_gw.execute(ticket_sql, user="parity", role="Support")
+        assert pg_t.rows == sq_t.rows
+
+        meta_sql = "SELECT kyc_id, kyc_meta FROM kyc_records WHERE CAST(kyc_meta AS TEXT) LIKE '%father_name%' ORDER BY kyc_id LIMIT 5"
+        pg_m = pg_gw.execute(meta_sql, user="parity", role="Support")
+        sq_m = sq_gw.execute(meta_sql, user="parity", role="Support")
+        for (_, pg_val), (_, sq_val) in zip(pg_m.rows, sq_m.rows):
+            # JSONB in Postgres normalizes key order/spacing, but both must scrub father_name
+            assert "REDACTED" in str(pg_val) and "REDACTED" in str(sq_val)
 
         with pytest.raises(QueryValidationError):
             pg_gw.execute("SELECT * FROM pg_catalog.pg_tables", user="parity", role="Analyst")

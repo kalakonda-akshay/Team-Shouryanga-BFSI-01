@@ -33,7 +33,7 @@ _NAME_HOLDER_RE = re.compile(
 )
 _ADDRESS_RE = re.compile(
     r"((?:address\s+(?:to|is|:)|shifted\s+to|residing\s+at)\s+)"
-    r"([^\r\n]+?\b\d{6}\b|[^\r\n,]+(?:,\s*[^\r\n,]+){1,4})",
+    r"([^\r\n.]*?\b\d{6}\b|[^\r\n.,]+(?:,\s*[^\r\n.,]+){1,4})",
     flags=re.IGNORECASE,
 )
 
