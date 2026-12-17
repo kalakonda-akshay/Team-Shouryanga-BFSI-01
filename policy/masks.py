@@ -11,15 +11,31 @@ from typing import Any
 REDACTED_TOKEN = "[REDACTED]"
 
 _SCRUB_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("[REDACTED_CARD]", re.compile(r"\b(?:\d[ -]?){13,19}\b")),
+    ("[REDACTED_CARD]", re.compile(r"\b\d{4}(?:[ \-./_]?\d{4}){2,3}(?:[ \-./_]?\d{1,4})?\b")),
     ("[REDACTED_PAN]", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")),
-    ("[REDACTED_AADHAAR]", re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b")),
+    ("[REDACTED_AADHAAR]", re.compile(r"\b\d{4}[\s./-]?\d{4}[\s./-]?\d{4}\b")),
     ("[REDACTED_SSN]", re.compile(r"\b\d{3}[-\s]\d{2}[-\s]\d{4}\b")),
     ("[REDACTED_EMAIL]", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
     ("[REDACTED_UPI]", re.compile(r"\b[A-Za-z0-9._-]{2,}@[a-zA-Z]{3,}\b")),
-    ("[REDACTED_PHONE]", re.compile(r"(?:\+91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b")),
+    ("[REDACTED_PHONE]", re.compile(r"(?:\+91[\s-]?)?\b0?[6-9]\d{4}[\s-]?\d{5}\b")),
     ("[REDACTED_ACCOUNT]", re.compile(r"\b\d{10,18}\b")),
 ]
+
+_NAME_SIG_RE = re.compile(
+    r"((?:Regards|Thanks|Thank you|Sincerely)\s*,?\s*[\r\n]+\s*)"
+    r"([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})",
+    flags=re.IGNORECASE,
+)
+_NAME_HOLDER_RE = re.compile(
+    r"((?:Joint\s+holder|POA\s+holder|Nominee|Customer)\s*:?\s+)"
+    r"([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})",
+    flags=re.IGNORECASE,
+)
+_ADDRESS_RE = re.compile(
+    r"((?:address\s+(?:to|is|:)|shifted\s+to|residing\s+at)\s+)"
+    r"([^\r\n]+?\b\d{6}\b|[^\r\n,]+(?:,\s*[^\r\n,]+){1,4})",
+    flags=re.IGNORECASE,
+)
 
 
 def get_masking_salt() -> str:
@@ -161,12 +177,15 @@ def mask_band(value: Any, sub_type: str = "amount") -> str | None:
 
 
 def mask_scrub(value: Any) -> str | None:
-    """Scrub embedded PII identifiers from free text or JSON strings."""
+    """Scrub embedded PII identifiers, names, and addresses from free text or JSON."""
     if value is None:
         return None
     text = str(value)
     for replacement, pattern in _SCRUB_PATTERNS:
         text = pattern.sub(replacement, text)
+    text = _ADDRESS_RE.sub(r"\1[REDACTED_ADDRESS]", text)
+    text = _NAME_SIG_RE.sub(r"\1[REDACTED_NAME]", text)
+    text = _NAME_HOLDER_RE.sub(r"\1[REDACTED_NAME]", text)
     # Also scrub JSON "father_name": "..." style values
     text = re.sub(
         r'("(?:father_name|pita_nm|name|email|phone|mobile)"\s*:\s*)"[^"]*"',

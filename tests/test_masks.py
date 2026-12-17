@@ -61,6 +61,26 @@ def test_mask_scrub_freetext_and_json() -> None:
     scrubbed_meta = mask_scrub(meta)
     assert "Kuldeep Gill" not in scrubbed_meta
 
+    dotted_card = "Please block card 4111.1111.9954.1924 or 4111/1111/9954/1924."
+    scrubbed_card = mask_scrub(dotted_card)
+    assert "4111.1111.9954.1924" not in scrubbed_card
+    assert "4111/1111/9954/1924" not in scrubbed_card
+    assert "[REDACTED_CARD]" in scrubbed_card
+
+    name_addr_ticket = (
+        "pls update my address to 16, 15th Cross, Neelgiri Lane, Palm Residency New Delhi 110004 "
+        "shifted last month\nRegards,\nMelwyn Fernandes"
+    )
+    scrubbed_na = mask_scrub(name_addr_ticket)
+    assert "Melwyn Fernandes" not in scrubbed_na
+    assert "Neelgiri Lane" not in scrubbed_na
+    assert "110004" not in scrubbed_na
+
+    joint_ticket = "POA holder Mansi Patel, contact 9999988264"
+    scrubbed_joint = mask_scrub(joint_ticket)
+    assert "Mansi Patel" not in scrubbed_joint
+    assert "9999988264" not in scrubbed_joint
+
 
 def test_mask_redact_and_apply() -> None:
     assert mask_redact("secret") == REDACTED_TOKEN
