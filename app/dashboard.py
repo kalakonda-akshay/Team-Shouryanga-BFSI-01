@@ -238,9 +238,18 @@ def main() -> None:
             selected_table = st.selectbox("Filter by table", ["All"] + sorted(df["table"].unique().tolist()))
             if selected_table != "All":
                 df = df[df["table"] == selected_table]
-            st.dataframe(df, use_container_width=True, height=500)
+            st.dataframe(df, use_container_width=True, height=450)
         else:
             st.info("No catalog.yaml found yet. Click 'Rescan Database' in the sidebar.")
+
+        with st.expander("Role × Tag Policy Matrix (policy.yaml)"):
+            pol = load_policy(POLICY_PATH)
+            tags_list = ["PII_HIGH", "PII_MEDIUM", "FINANCIAL_CONFIDENTIAL", "FREE_TEXT", "NONE"]
+            matrix_rows = [
+                {"Tag": t, **{r: pol.resolve_action(r, t) for r in ("Admin", "Support", "Analyst")}}
+                for t in tags_list
+            ]
+            st.dataframe(pd.DataFrame(matrix_rows), use_container_width=True)
 
     with tab_leak:
         st.subheader("Automated Leak Score (Support & Analyst)")

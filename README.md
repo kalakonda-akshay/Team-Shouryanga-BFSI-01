@@ -27,6 +27,9 @@ python -m app.cli audit --verify
 
 # 7. Launch Streamlit dashboard
 streamlit run app/dashboard.py
+
+# 8. (Optional) Launch REST API (Postman / curl)
+uvicorn app.api:app --host 127.0.0.1 --port 8000
 ```
 
 ### PostgreSQL Setup
