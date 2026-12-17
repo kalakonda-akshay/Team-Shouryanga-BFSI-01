@@ -14,6 +14,7 @@ from adapters.base import DatabaseAdapter
 from adapters.sqlite_adapter import SQLiteAdapter
 from audit.logger import AuditLogger
 from engine.gateway import MaskingGateway
+from engine.leak_check import compute_leak_score
 from engine.validator import QueryValidationError
 from policy.policy_loader import load_policy
 from scanner.scanner import load_catalog, scan_database, write_catalog
@@ -61,6 +62,12 @@ def main(argv: list[str] | None = None) -> int:
     audit_p = sub.add_parser("audit", help="Print recent audit log entries")
     audit_p.add_argument("--limit", type=int, default=20)
 
+    leak_p = sub.add_parser("leak-score", help="Run every table as Support & Analyst and count raw PII leaks")
+    leak_p.add_argument("--backend", choices=["sqlite", "postgres"], default="sqlite")
+    leak_p.add_argument("--limit", type=int, default=20)
+    leak_p.add_argument("--catalog", default="config/catalog.yaml")
+    leak_p.add_argument("--policy", default="config/policy.yaml")
+
     args = parser.parse_args(argv)
     load_dotenv()
     audit_path = os.environ.get("AUDIT_LOG_PATH", "audit_logs/audit.jsonl")
@@ -100,6 +107,28 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "audit":
         entries = AuditLogger(audit_path).read_recent(limit=args.limit)
         print(json.dumps(entries, indent=2))
+        return 0
+
+    if args.command == "leak-score":
+        adapter = get_adapter(args.backend)
+        try:
+            catalog = load_catalog(args.catalog)
+            policy = load_policy(args.policy)
+            report = compute_leak_score(
+                adapter, catalog, policy, AuditLogger(audit_path), sample_limit=args.limit
+            )
+            print(
+                f"Leak Score ({args.backend}): {report['leaked_cells']} leaks / "
+                f"{report['total_sensitive_cells']} sensitive cells "
+                f"({report['leak_free_pct']:.2f}% leak-free across {report['tables_checked']} tables)"
+            )
+            for row in report["tables"]:
+                print(
+                    f"  {row['table']:25s} sensitive_cols={row['sensitive_cols']:2d} "
+                    f"checked={row['cells_checked']:4d} leaks={row['leaked_cells']}"
+                )
+        finally:
+            adapter.close()
         return 0
 
     return 1

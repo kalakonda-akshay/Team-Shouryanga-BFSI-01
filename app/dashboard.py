@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 from adapters.sqlite_adapter import SQLiteAdapter
 from audit.logger import AuditLogger
 from engine.gateway import MaskingGateway
+from engine.leak_check import compute_leak_score
 from engine.validator import QueryValidationError
 from policy.policy_loader import load_policy
 from scanner.scanner import load_catalog, scan_database, write_catalog
@@ -86,7 +87,9 @@ def main() -> None:
             except Exception as exc:
                 st.error(f"Scan failed: {exc}")
 
-    tab_query, tab_catalog, tab_audit = st.tabs(["Query & Role Comparison", "Tag Catalog", "Audit Log"])
+    tab_query, tab_catalog, tab_leak, tab_audit = st.tabs(
+        ["Query & Role Comparison", "Tag Catalog", "Leak Score", "Audit Log"]
+    )
 
     with tab_query:
         preset = st.selectbox("Preset Demo Query", list(PRESET_QUERIES.keys()))
@@ -171,6 +174,30 @@ def main() -> None:
             st.dataframe(df, use_container_width=True, height=500)
         else:
             st.info("No catalog.yaml found yet. Click 'Rescan Database' in the sidebar.")
+
+    with tab_leak:
+        st.subheader("Automated Leak Score (Support & Analyst)")
+        sample_n = st.slider("Rows per table", min_value=5, max_value=50, value=20, step=5)
+        if st.button("Run Leak Score Across All Tables"):
+            try:
+                adapter = _get_adapter(backend)
+                try:
+                    report = compute_leak_score(
+                        adapter,
+                        load_catalog(CATALOG_PATH),
+                        load_policy(POLICY_PATH),
+                        AuditLogger(AUDIT_PATH),
+                        sample_limit=sample_n,
+                    )
+                    m1, m2, m3 = st.columns(3)
+                    m1.metric("Leak-Free Score", f"{report['leak_free_pct']:.2f}%")
+                    m2.metric("Leaked Cells", report["leaked_cells"])
+                    m3.metric("Sensitive Cells Checked", report["total_sensitive_cells"])
+                    st.dataframe(pd.DataFrame(report["tables"]), use_container_width=True)
+                finally:
+                    adapter.close()
+            except Exception as exc:
+                st.error(f"Leak score error: {exc}")
 
     with tab_audit:
         entries = AuditLogger(AUDIT_PATH).read_recent(limit=50)
