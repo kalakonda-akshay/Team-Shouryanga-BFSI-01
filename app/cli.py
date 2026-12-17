@@ -59,8 +59,9 @@ def main(argv: list[str] | None = None) -> int:
     query_p.add_argument("--policy", default="config/policy.yaml")
     query_p.add_argument("--show-rewritten", action="store_true")
 
-    audit_p = sub.add_parser("audit", help="Print recent audit log entries")
+    audit_p = sub.add_parser("audit", help="Print recent audit log entries or verify hash chain")
     audit_p.add_argument("--limit", type=int, default=20)
+    audit_p.add_argument("--verify", action="store_true", help="Verify tamper-evident hash chain")
 
     leak_p = sub.add_parser("leak-score", help="Run every table as Support & Analyst and count raw PII leaks")
     leak_p.add_argument("--backend", choices=["sqlite", "postgres"], default="sqlite")
@@ -105,7 +106,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "audit":
-        entries = AuditLogger(audit_path).read_recent(limit=args.limit)
+        logger = AuditLogger(audit_path)
+        if args.verify:
+            res = logger.verify_chain()
+            print(json.dumps(res, indent=2))
+            return 0 if res["valid"] else 1
+        entries = logger.read_recent(limit=args.limit)
         print(json.dumps(entries, indent=2))
         return 0
 

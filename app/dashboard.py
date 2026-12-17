@@ -262,7 +262,14 @@ def main() -> None:
                 st.error(f"Leak score error: {exc}")
 
     with tab_audit:
-        entries = AuditLogger(AUDIT_PATH).read_recent(limit=50)
+        audit_logger = AuditLogger(AUDIT_PATH)
+        if st.button("Verify Audit Hash Chain"):
+            check = audit_logger.verify_chain()
+            if check["valid"]:
+                st.success(check["reason"])
+            else:
+                st.error(f"TAMPER DETECTED at entry #{check['broken_index']}: {check['reason']}")
+        entries = audit_logger.read_recent(limit=50)
         if entries:
             st.dataframe(pd.DataFrame(entries), use_container_width=True, height=450)
         else:

@@ -293,6 +293,26 @@ def test_new_column_added_after_scan_is_redacted_and_alarmed(tmp_path: Path) -> 
         adapter2.close()
 
 
+def test_audit_log_hash_chain_and_tamper_detection(gateway: MaskingGateway) -> None:
+    gateway.execute("SELECT branch_code FROM branches LIMIT 1", user="u1", role="Support")
+    gateway.execute("SELECT branch_code FROM branches LIMIT 2", user="u2", role="Analyst")
+    gateway.execute("SELECT branch_code FROM branches LIMIT 3", user="u3", role="Admin")
+
+    ok = gateway.audit_logger.verify_chain()
+    assert ok["valid"] is True
+    assert ok["total_entries"] == 3
+    assert ok["broken_index"] is None
+
+    # Tamper with entry #2
+    lines = gateway.audit_logger.log_path.read_text(encoding="utf-8").splitlines()
+    lines[1] = lines[1].replace('"Analyst"', '"Admin"')
+    gateway.audit_logger.log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    bad = gateway.audit_logger.verify_chain()
+    assert bad["valid"] is False
+    assert bad["broken_index"] == 2
+
+
 def test_underlying_table_unchanged_after_queries(gateway: MaskingGateway) -> None:
     before = gateway.adapter.execute_readonly(
         'SELECT COUNT(*), MIN("CARD_NO"), MAX("CARD_NO") FROM cards'
