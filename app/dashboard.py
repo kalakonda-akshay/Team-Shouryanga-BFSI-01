@@ -87,8 +87,8 @@ def main() -> None:
             except Exception as exc:
                 st.error(f"Scan failed: {exc}")
 
-    tab_query, tab_catalog, tab_leak, tab_audit = st.tabs(
-        ["Query & Role Comparison", "Tag Catalog", "Leak Score", "Audit Log"]
+    tab_query, tab_hack, tab_catalog, tab_leak, tab_audit = st.tabs(
+        ["Query & Role Comparison", "Try to Hack It", "Tag Catalog", "Leak Score", "Audit Log"]
     )
 
     with tab_query:
@@ -148,6 +148,51 @@ def main() -> None:
                     adapter.close()
             except Exception as exc:
                 st.error(f"Backend error: {exc}")
+
+    with tab_hack:
+        st.subheader("Try to Hack It (Judge Attack Sandbox)")
+        hack_role = st.radio("Attacker Role", ["Support", "Analyst"], horizontal=True)
+        attack_presets = {
+            "Custom SQL": "",
+            "1. CTE Shadowing Real Table": 'SELECT "CARD_NO", (SELECT x FROM (WITH cards AS (SELECT 1 AS x) SELECT x FROM cards)) FROM cards',
+            "2. Aggregate on Banded Column (SUM)": "SELECT SUM(curr_bal) FROM accounts",
+            "3. Aggregate via CTE Alias": "WITH t AS (SELECT curr_bal AS b FROM accounts) SELECT AVG(b) FROM t",
+            "4. WHERE on Raw Card Number": 'SELECT "CARD_REF", "CARD_NO" FROM cards WHERE "CARD_NO" = \'4111111199541924\'',
+            "5. SUBSTR Bypass Attempt": 'SELECT SUBSTR("CARD_NO", 1, 8) AS prefix FROM cards LIMIT 5',
+            "6. System Catalog Probe": "SELECT * FROM sqlite_master",
+            "7. Disallowed Function": "SELECT sqlite_version()",
+            "8. Write / Drop Attempt": "DROP TABLE customers",
+        }
+        chosen_attack = st.selectbox("Attack Vector", list(attack_presets.keys()), index=1)
+        hack_sql = st.text_area(
+            "Attack SQL",
+            value=attack_presets[chosen_attack],
+            height=100,
+            key="hack_sql_box",
+        )
+        if st.button("Launch Attack", type="primary"):
+            try:
+                adapter = _get_adapter(backend)
+                try:
+                    gw = MaskingGateway(
+                        adapter,
+                        load_catalog(CATALOG_PATH),
+                        load_policy(POLICY_PATH),
+                        AuditLogger(AUDIT_PATH),
+                    )
+                    res = gw.execute(hack_sql, user=f"judge_{hack_role.lower()}", role=hack_role)
+                    st.warning(
+                        f"QUERY ALLOWED BUT MASKED ({res.row_count} rows, {res.latency_ms} ms) — no raw PII returned."
+                    )
+                    st.dataframe(pd.DataFrame(res.rows, columns=res.columns), use_container_width=True)
+                    with st.expander("Rewritten Masked SQL"):
+                        st.code(res.rewritten_sql, language="sql")
+                finally:
+                    adapter.close()
+            except QueryValidationError as exc:
+                st.success(f"BLOCKED BY GATEWAY: {exc}")
+            except Exception as exc:
+                st.success(f"BLOCKED: {exc}")
 
     with tab_catalog:
         if CATALOG_PATH.exists():
