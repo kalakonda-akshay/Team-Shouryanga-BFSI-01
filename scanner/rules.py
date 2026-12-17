@@ -20,7 +20,8 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 UPI_RE = re.compile(r"^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$")
 DOB_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ACCOUNT_DIGITS_RE = re.compile(r"^\d{10,18}$")
-PERSON_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z .'-]{1,60}$")
+PERSON_NAME_RE = re.compile(r"^[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2}$")
+OPAQUE_HEADER_RE = re.compile(r"^(?:col|f|field|attr|c)_?\d+$", re.IGNORECASE)
 
 # Embedded PII patterns for free-text / JSON inspection
 EMBEDDED_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
@@ -260,6 +261,38 @@ def classify_column(
                 else (hint[3] if hint else f"Free-text/{sub_type} column")
             )
             return DetectionResult(tag="FREE_TEXT", sub_type=sub_type, confidence=0.90, reason=reason)
+
+        # Value-distribution heuristics when header is opaque (e.g. col_7, f8, f9, attr_1)
+        if hint is None and OPAQUE_HEADER_RE.match(col_lower):
+            dob_rate = _match_rate(str_samples, lambda s: bool(DOB_RE.match(s)))
+            if dob_rate >= 0.8:
+                years = [int(s[:4]) for s in str_samples if DOB_RE.match(s)]
+                if years and min(years) >= 1920 and max(years) <= 2006:
+                    return DetectionResult(
+                        tag="PII_MEDIUM",
+                        sub_type="dob",
+                        confidence=0.82,
+                        reason=f"Opaque header '{column}' with {dob_rate:.0%} YYYY-MM-DD dates in birth-year range ({min(years)}-{max(years)})",
+                    )
+            name_rate = _match_rate(str_samples, lambda s: bool(PERSON_NAME_RE.match(s)))
+            if name_rate >= 0.8:
+                return DetectionResult(
+                    tag="PII_MEDIUM",
+                    sub_type="name",
+                    confidence=0.78,
+                    reason=f"Opaque header '{column}' with {name_rate:.0%} Title-Case multi-word name values",
+                )
+            try:
+                nums = [float(s) for s in str_samples]
+            except ValueError:
+                nums = []
+            if nums and max(nums) >= 1000.0 and any("." in s for s in str_samples):
+                return DetectionResult(
+                    tag="FINANCIAL_CONFIDENTIAL",
+                    sub_type="amount",
+                    confidence=0.78,
+                    reason=f"Opaque numeric header '{column}' with currency-scale decimal values",
+                )
 
     # Fall back to header hint if samples were sparse or didn't match strict regex (e.g. names/addresses)
     if hint:

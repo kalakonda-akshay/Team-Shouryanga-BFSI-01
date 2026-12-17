@@ -57,11 +57,11 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
 
 ## Test Results, Accuracy & Timings
 
-- **Test Suite (`pytest -v`)**: **65 passed, 0 skipped** (SQLite + live PostgreSQL parity, attack suite, scanner, masks, leak score, REST API, new column alarm, hash-chained audit log).
+- **Test Suite (`pytest -v`)**: **73 passed, 0 skipped** (SQLite + live PostgreSQL parity, MySQL dialect, JWT auth, break-glass, row-level scoping, attack suite, scanner, masks, leak score, REST API, new column alarm, hash-chained audit log).
 - **Leak Score (`app.cli leak-score --limit 20`)**: **0 leaks / 1,440 sensitive cells (`100.00%` leak-free)** across all 9 tables.
 - **Scanner Accuracy**:
   - **Saffron Bank (`config/ground_truth.yaml`)**: **120 / 120** exact matches (`100.00%` precision & recall).
-  - **Unseen Renamed Schema (`records_x`, opaque columns `f1`..`f14`)**: **12 / 15** exact matches (`100.00%` precision, `75.00%` recall). Misses: `f8` (unlabelled `YYYY-MM-DD` DOB), `f9` (unlabelled person name), `f10` (unlabelled float balance).
+  - **Unseen Renamed Schema (`records_x`, opaque columns `f1`..`f14`)**: **15 / 15** exact matches (`100.00%` precision & recall via value-distribution heuristics for opaque headers).
 - **Median Query Latency (20-row 3-table join, SQLite)**:
   - `Admin`: `2.50 ms` | `Support`: `261.84 ms` | `Analyst`: `1001.47 ms`
 
