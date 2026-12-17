@@ -12,6 +12,7 @@ if _PROJECT_ROOT not in sys.path:
 
 import pandas as pd
 import streamlit as st
+import yaml
 from dotenv import load_dotenv
 
 from adapters.sqlite_adapter import SQLiteAdapter
@@ -19,6 +20,8 @@ from audit.logger import AuditLogger
 from engine.gateway import MaskingGateway, find_unscanned_columns
 from engine.leak_check import compute_leak_score
 from engine.validator import QueryValidationError
+from policy.auth import issue_jwt, load_users, verify_jwt
+from policy.break_glass import BreakGlassStore
 from policy.policy_loader import load_policy
 from scanner.scanner import load_catalog, scan_database, write_catalog
 
@@ -77,8 +80,36 @@ def main() -> None:
     with st.sidebar:
         st.header("Session & Backend")
         backend = st.selectbox("Database Backend", ["sqlite", "postgres"], index=0)
-        role = st.selectbox("Active Role", ["Admin", "Support", "Analyst"], index=1)
-        user = st.text_input("Username", value=f"{role.lower()}_demo")
+
+        users_dir = load_users()
+        user_choices = list(users_dir.keys()) if users_dir else ["support_ravi", "analyst_kavya", "admin_anita"]
+        default_idx = user_choices.index("support_ravi") if "support_ravi" in user_choices else 0
+        user = st.selectbox("Authenticated User (users.csv)", user_choices, index=default_idx)
+        base_role = users_dir[user]["role"] if user in users_dir else "Support"
+
+        branch_scope = st.text_input("Row-Level Branch Scope (optional, e.g. BR001)", value="")
+        row_filter = {"branch": branch_scope.strip()} if branch_scope.strip() else None
+
+        bg_store = BreakGlassStore()
+        active_bg = bg_store.active_grant(user)
+        role = bg_store.effective_role(user, base_role)
+        token = issue_jwt(username=user, role=role, allowed_branch=branch_scope.strip() or None)
+        _verified = verify_jwt(token)
+        st.caption(f"Signed Role: **{_verified['role']}** (HS256 JWT verified)")
+
+        with st.expander("Break-Glass Elevation (Temp Admin)"):
+            if active_bg:
+                st.warning(f"Active until {active_bg['expires_at']} (Ticket: {active_bg['ticket_id']})")
+                if st.button("Revoke Break-Glass"):
+                    bg_store.revoke(user)
+                    st.rerun()
+            else:
+                bg_ticket = st.text_input("Incident Ticket ID", value="INC-2026-01")
+                bg_reason = st.text_input("Justification", value="Customer fraud investigation")
+                bg_ttl = st.number_input("TTL (minutes)", min_value=1, max_value=60, value=15)
+                if st.button("Grant Temp Admin"):
+                    bg_store.grant(user=user, ticket_id=bg_ticket, reason=bg_reason, ttl_minutes=int(bg_ttl))
+                    st.rerun()
 
         if st.button("Rescan Database -> catalog.yaml"):
             try:
@@ -131,7 +162,7 @@ def main() -> None:
                         load_policy(POLICY_PATH),
                         AuditLogger(AUDIT_PATH),
                     )
-                    res = gw.execute(sql, user=user, role=role)
+                    res = gw.execute(sql, user=user, role=role, row_filter=row_filter)
                     st.caption(f"Role: **{role}** | Rows: **{res.row_count}** | Latency: **{res.latency_ms} ms**")
                     st.dataframe(pd.DataFrame(res.rows, columns=res.columns), use_container_width=True)
                     with st.expander("Rewritten SQL"):
@@ -250,6 +281,34 @@ def main() -> None:
                 for t in tags_list
             ]
             st.dataframe(pd.DataFrame(matrix_rows), use_container_width=True)
+
+        if CATALOG_PATH.exists():
+            with st.expander("Manual Tag Override (overrides.yaml)"):
+                all_cols = [
+                    f"{t}.{c}"
+                    for t, td in load_catalog(CATALOG_PATH).get("tables", {}).items()
+                    for c in td.get("columns", {}).keys()
+                ]
+                ov_col = st.selectbox("Column", all_cols, key="ov_col_select")
+                ov_tag = st.selectbox(
+                    "Override Tag",
+                    ["PII_HIGH", "PII_MEDIUM", "FINANCIAL_CONFIDENTIAL", "FREE_TEXT", "NONE"],
+                    key="ov_tag_select",
+                )
+                ov_sub = st.text_input("Sub-type", value="general", key="ov_sub_input")
+                ov_reason = st.text_input("Reason", value="Steward manual override", key="ov_reason_input")
+                if st.button("Save Override & Rescan"):
+                    raw_ov = yaml.safe_load(OVERRIDES_PATH.read_text(encoding="utf-8")) if OVERRIDES_PATH.exists() else {}
+                    ov_map = raw_ov.get("overrides", {}) if isinstance(raw_ov, dict) else {}
+                    ov_map[ov_col] = {"tag": ov_tag, "sub_type": ov_sub, "reason": ov_reason}
+                    OVERRIDES_PATH.write_text(yaml.safe_dump({"overrides": ov_map}, sort_keys=False), encoding="utf-8")
+                    adapter = _get_adapter(backend)
+                    try:
+                        cat = scan_database(adapter, sample_limit=100, overrides_path=OVERRIDES_PATH)
+                        write_catalog(cat, CATALOG_PATH)
+                    finally:
+                        adapter.close()
+                    st.success(f"Saved override for {ov_col} -> {ov_tag} and rescanned.")
 
     with tab_leak:
         st.subheader("Automated Leak Score (Support & Analyst)")

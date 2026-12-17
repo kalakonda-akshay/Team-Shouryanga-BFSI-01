@@ -17,6 +17,8 @@ from audit.logger import AuditLogger
 from engine.gateway import MaskingGateway, find_unscanned_columns
 from engine.leak_check import compute_leak_score
 from engine.validator import QueryValidationError
+from policy.auth import AuthError, issue_jwt, load_users, verify_jwt
+from policy.break_glass import BreakGlassStore
 from policy.masks import get_masking_salt
 from policy.policy_loader import load_policy
 from scanner.scanner import load_catalog
@@ -52,13 +54,68 @@ async def health(_request: Request) -> JSONResponse:
     return JSONResponse({"status": "ok", "service": "saffron-masking-gateway"})
 
 
+async def login_endpoint(request: Request) -> JSONResponse:
+    """Issue an HS256 JWT for a valid user from users.csv."""
+    body: dict[str, Any] = await request.json()
+    username = str(body.get("username", "")).strip()
+    branch = body.get("branch")
+    users = load_users()
+    if username not in users:
+        return JSONResponse({"error": "Unknown user."}, status_code=401)
+    role = users[username]["role"]
+    token = issue_jwt(username=username, role=role, allowed_branch=branch)
+    return JSONResponse({"access_token": token, "token_type": "bearer", "role": role})
+
+
+async def break_glass_endpoint(request: Request) -> JSONResponse:
+    """Grant time-bound temporary Admin elevation with ticket_id and reason."""
+    body: dict[str, Any] = await request.json()
+    user = str(body.get("user", "")).strip()
+    ticket_id = str(body.get("ticket_id", "")).strip()
+    reason = str(body.get("reason", "")).strip()
+    ttl = int(body.get("ttl_minutes", 15))
+    try:
+        rec = BreakGlassStore().grant(user=user, ticket_id=ticket_id, reason=reason, ttl_minutes=ttl)
+        _audit_logger().log(
+            user=user,
+            role="BreakGlass->Admin",
+            dialect="system",
+            status="allowed",
+            original_query=f"BREAK_GLASS ticket={ticket_id}",
+            rewritten_query=None,
+            tables=[],
+            row_count=0,
+            latency_ms=0.0,
+        )
+        return JSONResponse(rec)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
 async def query_endpoint(request: Request) -> JSONResponse:
     """Execute a masked SELECT query for the given user and role."""
     body: dict[str, Any] = await request.json()
     sql = str(body.get("sql", ""))
-    role = str(body.get("role", ""))
-    user = str(body.get("user", f"api_{role.lower()}"))
     backend = str(body.get("backend", "sqlite"))
+    branch = body.get("branch")
+
+    headers_lower = {k.lower(): v for k, v in getattr(request, "headers", {}).items()}
+    auth_header = headers_lower.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header.split(" ", 1)[1].strip()
+        try:
+            claims = verify_jwt(token)
+        except AuthError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=401)
+        user = str(claims["sub"])
+        role = str(claims["role"])
+        branch = claims.get("branch") or branch
+    else:
+        role = str(body.get("role", ""))
+        user = str(body.get("user", f"api_{role.lower()}"))
+
+    role = BreakGlassStore().effective_role(user, role)
+    row_filter = {"branch": str(branch)} if branch else None
 
     adapter = _get_adapter(backend)
     try:
@@ -68,7 +125,7 @@ async def query_endpoint(request: Request) -> JSONResponse:
             policy=load_policy(POLICY_PATH),
             audit_logger=_audit_logger(),
         )
-        res = gw.execute(sql, user=user, role=role)
+        res = gw.execute(sql, user=user, role=role, row_filter=row_filter)
         return JSONResponse(
             {
                 "columns": res.columns,
@@ -123,6 +180,8 @@ async def leak_score_endpoint(request: Request) -> JSONResponse:
 app = Starlette(
     routes=[
         Route("/health", health, methods=["GET"]),
+        Route("/auth/login", login_endpoint, methods=["POST"]),
+        Route("/break-glass", break_glass_endpoint, methods=["POST"]),
         Route("/query", query_endpoint, methods=["POST"]),
         Route("/catalog", catalog_endpoint, methods=["GET"]),
         Route("/audit/verify", audit_verify_endpoint, methods=["GET"]),

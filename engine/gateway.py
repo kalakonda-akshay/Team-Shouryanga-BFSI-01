@@ -80,7 +80,13 @@ class MaskingGateway:
         self.audit_logger = audit_logger or AuditLogger()
         get_masking_salt()
 
-    def execute(self, sql: str, user: str, role: str) -> QueryResult:
+    def execute(
+        self,
+        sql: str,
+        user: str,
+        role: str,
+        row_filter: dict[str, str] | None = None,
+    ) -> QueryResult:
         """Validate, rewrite, execute, and audit a single SELECT query."""
         t0 = time.perf_counter()
         if role not in self.policy.roles:
@@ -132,6 +138,7 @@ class MaskingGateway:
             policy=self.policy,
             role=role,
             dialect=self.adapter.dialect,
+            row_filter=row_filter,
         )
 
         try:

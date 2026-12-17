@@ -113,6 +113,61 @@ def _postgres_scrub_sql(col_sql: str) -> str:
     return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE {expr} END"
 
 
+def _quote_ident(name: str, dialect: str) -> str:
+    if dialect == "mysql":
+        return "`" + name.replace("`", "``") + "`"
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _mysql_partial_sql(col_sql: str, sub_type: str) -> str:
+    txt = f"CAST({col_sql} AS CHAR)"
+    if sub_type == "card":
+        digits = f"REGEXP_REPLACE({txt}, '[^0-9]', '')"
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL "
+            f"WHEN CHAR_LENGTH({digits}) >= 8 THEN CONCAT(LEFT({digits}, 4), '-XXXX-XXXX-', RIGHT({digits}, 4)) "
+            f"ELSE 'XXXX' END"
+        )
+    if sub_type in {"aadhaar", "account_no"}:
+        digits = f"REGEXP_REPLACE({txt}, '[^0-9]', '')"
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL "
+            f"WHEN CHAR_LENGTH({digits}) > 4 THEN CONCAT(REPEAT('X', CHAR_LENGTH({digits}) - 4), RIGHT({digits}, 4)) "
+            f"ELSE REPEAT('X', CHAR_LENGTH({digits})) END"
+        )
+    if sub_type == "pan":
+        return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE CONCAT('XXXXXX', RIGHT({txt}, 4)) END"
+    if sub_type == "ssn":
+        digits = f"REGEXP_REPLACE({txt}, '[^0-9]', '')"
+        return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE CONCAT('XXX-XX-', RIGHT({digits}, 4)) END"
+    if sub_type == "email":
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL "
+            f"WHEN LOCATE('@', {txt}) > 0 THEN CONCAT(LEFT({txt}, 1), '***@', SUBSTRING_INDEX({txt}, '@', -1)) "
+            f"ELSE '***' END"
+        )
+    if sub_type == "mobile":
+        digits = f"REGEXP_REPLACE({txt}, '[^0-9]', '')"
+        return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE CONCAT('XXXXXX', RIGHT({digits}, 4)) END"
+    if sub_type == "dob":
+        return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE CONCAT(LEFT({txt}, 4), '-XX-XX') END"
+    if sub_type == "name":
+        return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE REGEXP_REPLACE(TRIM({txt}), '([^[:space:]])[^[:space:]]*', '$1***') END"
+    if sub_type == "address":
+        return f"CASE WHEN {col_sql} IS NULL THEN NULL WHEN CHAR_LENGTH(TRIM({txt})) > 8 THEN CONCAT('***', RIGHT(TRIM({txt}), 6)) ELSE '***' END"
+    return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE '***' END"
+
+
+def _mysql_scrub_sql(col_sql: str) -> str:
+    expr = f"CAST({col_sql} AS CHAR)"
+    expr = f"REGEXP_REPLACE({expr}, '\\\\b[0-9]{{4}}([ ./_-]?[0-9]{{4}}){{2,3}}([ ./_-]?[0-9]{{1,4}})?\\\\b', '[REDACTED_CARD]')"
+    expr = f"REGEXP_REPLACE({expr}, '\\\\b[A-Z]{{5}}[0-9]{{4}}[A-Z]\\\\b', '[REDACTED_PAN]')"
+    expr = f"REGEXP_REPLACE({expr}, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\\\.[A-Za-z]{{2,}}', '[REDACTED_EMAIL]')"
+    expr = f"REGEXP_REPLACE({expr}, '(\\\\+91[[:space:]-]?)?\\\\b0?[6-9][0-9]{{4}}[[:space:]-]?[0-9]{{5}}\\\\b', '[REDACTED_PHONE]')"
+    expr = f"REGEXP_REPLACE({expr}, '\\\\b[0-9]{{10,18}}\\\\b', '[REDACTED_ACCOUNT]')"
+    return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE {expr} END"
+
+
 def _mask_column_sql(
     col_name: str,
     action: str,
@@ -121,7 +176,7 @@ def _mask_column_sql(
     salt: str,
 ) -> str:
     """Return a SQL projection expression for a single column."""
-    q_col = '"' + col_name.replace('"', '""') + '"'
+    q_col = _quote_ident(col_name, dialect)
     if action == "show":
         return q_col
     if action == "redact":
@@ -156,6 +211,25 @@ def _mask_column_sql(
             return f"{_band_numeric_sql(q_col, sub_type)} AS {q_col}"
         if action == "scrub":
             return f"{_postgres_scrub_sql(q_col)} AS {q_col}"
+    elif dialect == "mysql":
+        if action == "partial":
+            return f"{_mysql_partial_sql(q_col, sub_type)} AS {q_col}"
+        if action == "hash":
+            safe_salt = _escape_sql_literal(salt)
+            return (
+                f"CASE WHEN {q_col} IS NULL THEN NULL ELSE "
+                f"CONCAT('h_', LEFT(SHA2(CONCAT('{safe_salt}:', CAST({q_col} AS CHAR)), 256), 16)) "
+                f"END AS {q_col}"
+            )
+        if action == "band":
+            if sub_type == "dob":
+                return (
+                    f"CASE WHEN {q_col} IS NULL THEN NULL "
+                    f"ELSE CONCAT(LEFT(CAST({q_col} AS CHAR), 3), '0s') END AS {q_col}"
+                )
+            return f"{_band_numeric_sql(q_col, sub_type)} AS {q_col}"
+        if action == "scrub":
+            return f"{_mysql_scrub_sql(q_col)} AS {q_col}"
 
     return f"CASE WHEN {q_col} IS NULL THEN NULL ELSE '{REDACTED_TOKEN}' END AS {q_col}"
 
@@ -242,6 +316,7 @@ def _build_masked_subquery(
     salt: str,
     needed_cols: set[str] | None = None,
     where_clauses: list[str] | None = None,
+    inner_limit: int | None = None,
 ) -> exp.Subquery:
     """Build `(SELECT <masked cols> FROM "table_name" [WHERE ...]) AS "alias"` AST node."""
     cols_meta = catalog["tables"][table_name]["columns"]
@@ -260,16 +335,43 @@ def _build_masked_subquery(
         action = policy.resolve_action(role, meta.get("tag"), meta.get("sub_type", "general"))
         projections.append(_mask_column_sql(first_col, action, meta.get("sub_type", "general"), dialect, salt))
 
-    q_table = '"' + table_name.replace('"', '""') + '"'
-    q_alias = '"' + alias.replace('"', '""') + '"'
+    q_table = _quote_ident(table_name, dialect)
+    q_alias = _quote_ident(alias, dialect)
     where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-    subquery_sql = f"(SELECT {', '.join(projections)} FROM {q_table}{where_sql}) AS {q_alias}"
+    limit_sql = f" LIMIT {int(inner_limit)}" if inner_limit is not None else ""
+    subquery_sql = f"(SELECT {', '.join(projections)} FROM {q_table}{where_sql}{limit_sql}) AS {q_alias}"
     import sqlglot
 
     parsed = sqlglot.parse_one(f"SELECT * FROM {subquery_sql}", read=dialect)
     subquery_node = parsed.find(exp.Subquery)
     assert subquery_node is not None
     return subquery_node
+
+
+def _row_scope_clauses(
+    table_name: str,
+    catalog: dict[str, Any],
+    row_filter: dict[str, str] | None,
+    dialect: str,
+) -> list[str]:
+    """Return row-level scoping WHERE clauses if `table_name` has matching scope columns."""
+    if not row_filter:
+        return []
+    cols_lower = {c.lower(): c for c in catalog["tables"][table_name]["columns"].keys()}
+    clauses: list[str] = []
+    # Map logical scope key 'branch' to branch_code or home_branch
+    for scope_key, scope_val in row_filter.items():
+        candidates = (
+            ["branch_code", "home_branch"]
+            if scope_key == "branch"
+            else [scope_key]
+        )
+        for cand in candidates:
+            if cand.lower() in cols_lower:
+                q_col = _quote_ident(cols_lower[cand.lower()], dialect)
+                clauses.append(f"{q_col} = '{_escape_sql_literal(scope_val)}'")
+                break
+    return clauses
 
 
 def rewrite_query(
@@ -279,9 +381,10 @@ def rewrite_query(
     policy: Policy,
     role: str,
     dialect: str = "sqlite",
+    row_filter: dict[str, str] | None = None,
 ) -> str:
     """Rewrite `ast` so every base table is replaced with a masked subquery."""
-    if policy.is_admin(role):
+    if policy.is_admin(role) and not row_filter:
         return ast.sql(dialect=dialect)
 
     salt = get_masking_salt()
@@ -309,6 +412,35 @@ def rewrite_query(
         if tbl_lower in catalog_tables:
             targets.append(tbl)
 
+    # Safe single-table LIMIT pushdown when there is no ORDER/GROUP/DISTINCT/unpushed WHERE
+    single_inner_limit: int | None = None
+    if len(targets) == 1 and isinstance(tree, exp.Select):
+        lim = tree.args.get("limit")
+        if (
+            lim is not None
+            and isinstance(lim.expression, exp.Literal)
+            and not lim.expression.is_string
+            and not tree.args.get("order")
+            and not tree.args.get("group")
+            and not tree.args.get("distinct")
+            and not tree.args.get("offset")
+        ):
+            where = tree.args.get("where")
+            n_conj = len(_split_and(where.this)) if (where and where.this) else 0
+            t0 = targets[0]
+            canon0 = catalog_tables[t0.name.lower()]
+            pushed0 = _extract_pushable_filters(
+                tbl=t0,
+                table_name=canon0,
+                alias=t0.alias_or_name or canon0,
+                catalog=catalog,
+                policy=policy,
+                role=role,
+                dialect=dialect,
+            )
+            if len(pushed0) == n_conj:
+                single_inner_limit = int(lim.expression.name)
+
     for tbl in targets:
         canonical = catalog_tables[tbl.name.lower()]
         alias = tbl.alias_or_name or canonical
@@ -321,6 +453,7 @@ def rewrite_query(
             role=role,
             dialect=dialect,
         )
+        scope_where = _row_scope_clauses(canonical, catalog, row_filter, dialect)
         subquery_node = _build_masked_subquery(
             table_name=canonical,
             alias=alias,
@@ -330,7 +463,8 @@ def rewrite_query(
             dialect=dialect,
             salt=salt,
             needed_cols=needed_cols,
-            where_clauses=pushed_where,
+            where_clauses=pushed_where + scope_where,
+            inner_limit=single_inner_limit,
         )
         tbl.replace(subquery_node)
 
