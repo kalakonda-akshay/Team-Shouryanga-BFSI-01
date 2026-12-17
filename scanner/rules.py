@@ -248,9 +248,10 @@ def classify_column(
                 reason=f"{upi_rate:.0%} of {len(str_samples)} samples match UPI ID format",
             )
 
-        # JSON / free-text with embedded PII
+        # JSON / free-text with embedded PII (only multi-word text or JSON, never single-token IDs)
         json_pii_rate = _match_rate(str_samples, _is_json_with_pii)
-        embedded_rate = _match_rate(str_samples, _has_embedded_pii)
+        prose_samples = [s for s in str_samples if " " in s or "\n" in s]
+        embedded_rate = _match_rate(prose_samples, _has_embedded_pii) if prose_samples else 0.0
         if json_pii_rate >= 0.3 or embedded_rate >= 0.3 or (hint and hint[0] == "FREE_TEXT"):
             sub_type = "json" if json_pii_rate >= 0.3 or "json" in data_type.lower() else "text"
             reason = (

@@ -1,6 +1,6 @@
 version: 1
 dialect: sqlite
-scanned_at: '2026-12-16T13:36:25.576824+00:00'
+scanned_at: '2026-12-17T16:45:39.419846+00:00'
 tables:
   accounts:
     columns:
@@ -833,7 +833,7 @@ tables:
         tag: FREE_TEXT
         sub_type: text
         confidence: 0.9
-        reason: Free-text/text column with embedded PII in 16% of samples
+        reason: Free-text/text column with embedded PII in 8% of samples
         overridden: false
       ref_no:
         data_type: VARCHAR(24)
