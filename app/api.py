@@ -68,9 +68,18 @@ async def login_endpoint(request: Request) -> JSONResponse:
 
 
 async def break_glass_endpoint(request: Request) -> JSONResponse:
-    """Grant time-bound temporary Admin elevation with ticket_id and reason."""
+    """Grant time-bound temporary Admin elevation with ticket_id and reason (JWT required)."""
+    headers_lower = {k.lower(): v for k, v in getattr(request, "headers", {}).items()}
+    auth_header = headers_lower.get("authorization", "")
+    if not auth_header.lower().startswith("bearer "):
+        return JSONResponse({"error": "Authentication required (Bearer JWT)."}, status_code=401)
+    try:
+        claims = verify_jwt(auth_header.split(" ", 1)[1].strip())
+    except AuthError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=401)
+
     body: dict[str, Any] = await request.json()
-    user = str(body.get("user", "")).strip()
+    user = str(claims["sub"])
     ticket_id = str(body.get("ticket_id", "")).strip()
     reason = str(body.get("reason", "")).strip()
     ttl = int(body.get("ttl_minutes", 15))
@@ -93,26 +102,23 @@ async def break_glass_endpoint(request: Request) -> JSONResponse:
 
 
 async def query_endpoint(request: Request) -> JSONResponse:
-    """Execute a masked SELECT query for the given user and role."""
+    """Execute a masked SELECT query (requires valid Bearer JWT)."""
+    headers_lower = {k.lower(): v for k, v in getattr(request, "headers", {}).items()}
+    auth_header = headers_lower.get("authorization", "")
+    if not auth_header.lower().startswith("bearer "):
+        return JSONResponse({"error": "Authentication required (Bearer JWT)."}, status_code=401)
+    token = auth_header.split(" ", 1)[1].strip()
+    try:
+        claims = verify_jwt(token)
+    except AuthError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=401)
+
     body: dict[str, Any] = await request.json()
     sql = str(body.get("sql", ""))
     backend = str(body.get("backend", "sqlite"))
-    branch = body.get("branch")
-
-    headers_lower = {k.lower(): v for k, v in getattr(request, "headers", {}).items()}
-    auth_header = headers_lower.get("authorization", "")
-    if auth_header.lower().startswith("bearer "):
-        token = auth_header.split(" ", 1)[1].strip()
-        try:
-            claims = verify_jwt(token)
-        except AuthError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=401)
-        user = str(claims["sub"])
-        role = str(claims["role"])
-        branch = claims.get("branch") or branch
-    else:
-        role = str(body.get("role", ""))
-        user = str(body.get("user", f"api_{role.lower()}"))
+    user = str(claims["sub"])
+    role = str(claims["role"])
+    branch = claims.get("branch") or body.get("branch")
 
     role = BreakGlassStore().effective_role(user, role)
     row_filter = {"branch": str(branch)} if branch else None

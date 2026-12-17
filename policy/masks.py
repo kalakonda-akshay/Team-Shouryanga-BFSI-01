@@ -22,7 +22,7 @@ _SCRUB_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 _NAME_SIG_RE = re.compile(
-    r"((?:Regards|Thanks|Thank you|Sincerely)\s*,?\s*[\r\n]+\s*)"
+    r"((?:Regards|Thanks|Thank you|Sincerely)\s*,?\s*[\r\n]+\s*|\n\s*-\s*)"
     r"([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})",
     flags=re.IGNORECASE,
 )

@@ -9,13 +9,19 @@ from typing import Any
 
 import pytest
 
-from app.api import audit_verify_endpoint, health, leak_score_endpoint, query_endpoint
+from app.api import audit_verify_endpoint, health, leak_score_endpoint, login_endpoint, query_endpoint
 
 
 class _FakeRequest:
-    def __init__(self, body: dict[str, Any] | None = None, query_params: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        body: dict[str, Any] | None = None,
+        query_params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self._body = body or {}
         self.query_params = query_params or {}
+        self.headers = headers or {}
 
     async def json(self) -> dict[str, Any]:
         return self._body
@@ -30,15 +36,25 @@ def test_api_health_and_query_masking_and_rejection(
     assert h_resp.status_code == 200
     assert json.loads(h_resp.body)["status"] == "ok"
 
+    # Unauthenticated query must be rejected (401)
+    unauth = asyncio.run(
+        query_endpoint(_FakeRequest({"sql": 'SELECT "CARD_NO" FROM cards LIMIT 1'}))
+    )
+    assert unauth.status_code == 401
+
+    sup_tok = json.loads(
+        asyncio.run(login_endpoint(_FakeReq_or := _FakeRequest({"username": "support_ravi"}))).body
+    )["access_token"]
+    ana_tok = json.loads(
+        asyncio.run(login_endpoint(_FakeRequest({"username": "analyst_kavya"}))).body
+    )["access_token"]
+
     # Support gets masked card
     ok_resp = asyncio.run(
         query_endpoint(
             _FakeRequest(
-                {
-                    "sql": 'SELECT "CARD_REF", "CARD_NO" FROM cards LIMIT 2',
-                    "role": "Support",
-                    "user": "api_support",
-                }
+                {"sql": 'SELECT "CARD_REF", "CARD_NO" FROM cards LIMIT 2'},
+                headers={"Authorization": f"Bearer {sup_tok}"},
             )
         )
     )
@@ -51,11 +67,8 @@ def test_api_health_and_query_masking_and_rejection(
     bad_resp = asyncio.run(
         query_endpoint(
             _FakeRequest(
-                {
-                    "sql": "SELECT SUM(curr_bal) FROM accounts",
-                    "role": "Analyst",
-                    "user": "api_analyst",
-                }
+                {"sql": "SELECT SUM(curr_bal) FROM accounts"},
+                headers={"Authorization": f"Bearer {ana_tok}"},
             )
         )
     )

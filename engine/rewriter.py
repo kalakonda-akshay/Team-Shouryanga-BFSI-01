@@ -97,7 +97,7 @@ def _postgres_scrub_sql(col_sql: str) -> str:
     )
     expr = (
         f"REGEXP_REPLACE({expr}, "
-        f"'((?:Regards|Thanks|Thank you|Sincerely)\\s*,?\\s*[\\r\\n]+\\s*)([A-Z][a-z]+(?:\\s+[A-Z][a-z]+){{0,2}})', "
+        f"'((?:Regards|Thanks|Thank you|Sincerely)\\s*,?\\s*[\\r\\n]+\\s*|\\n\\s*-\\s*)([A-Z][a-z]+(?:\\s+[A-Z][a-z]+){{0,2}})', "
         f"'\\1[REDACTED_NAME]', 'gi')"
     )
     expr = (
