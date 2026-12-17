@@ -249,6 +249,50 @@ def test_audit_log_strips_literals_from_sql(gateway: MaskingGateway) -> None:
     assert "saffron_dev_salt" not in log_text
 
 
+def test_new_column_added_after_scan_is_redacted_and_alarmed(tmp_path: Path) -> None:
+    import sqlite3
+    from scanner.scanner import scan_database
+    from engine.gateway import find_unscanned_columns
+
+    db_file = tmp_path / "evolve.db"
+    conn = sqlite3.connect(db_file)
+    conn.execute("CREATE TABLE items (id TEXT PRIMARY KEY, label TEXT)")
+    conn.execute("INSERT INTO items VALUES ('I1', 'public_label')")
+    conn.commit()
+    conn.close()
+
+    adapter = SQLiteAdapter(db_file)
+    catalog = scan_database(adapter, sample_limit=10)
+    adapter.close()
+
+    # Add a new column AFTER the scan
+    conn = sqlite3.connect(db_file)
+    conn.execute("ALTER TABLE items ADD COLUMN secret_pan TEXT")
+    conn.execute("UPDATE items SET secret_pan = 'QWNPS0000H'")
+    conn.commit()
+    conn.close()
+
+    adapter2 = SQLiteAdapter(db_file)
+    try:
+        unscanned = find_unscanned_columns(adapter2, catalog)
+        assert ("items", "secret_pan") in unscanned
+
+        gw = MaskingGateway(adapter2, catalog, load_policy("config/policy.yaml"), AuditLogger(tmp_path / "a.jsonl"))
+        res_star = gw.execute("SELECT * FROM items", user="support_ravi", role="Support")
+        assert "QWNPS0000H" not in str(res_star.rows)
+        assert "[REDACTED]" in str(res_star.rows)
+
+        res_direct = gw.execute("SELECT secret_pan FROM items", user="analyst_kavya", role="Analyst")
+        assert res_direct.rows[0][0] == "[REDACTED]"
+
+        # Rescan tags it and clears the alarm
+        new_catalog = scan_database(adapter2, sample_limit=10)
+        assert find_unscanned_columns(adapter2, new_catalog) == []
+        assert new_catalog["tables"]["items"]["columns"]["secret_pan"]["tag"] == "PII_HIGH"
+    finally:
+        adapter2.close()
+
+
 def test_underlying_table_unchanged_after_queries(gateway: MaskingGateway) -> None:
     before = gateway.adapter.execute_readonly(
         'SELECT COUNT(*), MIN("CARD_NO"), MAX("CARD_NO") FROM cards'

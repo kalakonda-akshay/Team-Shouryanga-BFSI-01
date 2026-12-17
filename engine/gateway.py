@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -24,6 +25,43 @@ class QueryResult:
     tables: list[str]
     row_count: int
     latency_ms: float
+
+
+def find_unscanned_columns(
+    adapter: DatabaseAdapter, catalog: dict[str, Any], tables: list[str] | None = None
+) -> list[tuple[str, str]]:
+    """Return [(table, column)] for DB columns missing from `catalog`."""
+    target_tables = tables if tables is not None else adapter.list_tables()
+    cat_tables = catalog.get("tables", {})
+    unscanned: list[tuple[str, str]] = []
+    for tname in target_tables:
+        if tname not in cat_tables:
+            continue
+        known = {c.lower() for c in cat_tables[tname].get("columns", {}).keys()}
+        for col in adapter.list_columns(tname):
+            if col.name.lower() not in known:
+                unscanned.append((tname, col.name))
+    return unscanned
+
+
+def _effective_catalog(
+    adapter: DatabaseAdapter, catalog: dict[str, Any], tables: list[str]
+) -> dict[str, Any]:
+    """Return a catalog copy with any newly added DB columns injected as unscanned (tag=None)."""
+    missing = find_unscanned_columns(adapter, catalog, tables=list(dict.fromkeys(tables)))
+    if not missing:
+        return catalog
+    eff = copy.deepcopy(catalog)
+    for tname, cname in missing:
+        eff["tables"][tname]["columns"][cname] = {
+            "data_type": "TEXT",
+            "tag": None,
+            "sub_type": "unscanned",
+            "confidence": 0.0,
+            "reason": "Unscanned column added after last scan (fail-closed redact)",
+            "overridden": False,
+        }
+    return eff
 
 
 class MaskingGateway:
@@ -63,10 +101,11 @@ class MaskingGateway:
 
         try:
             validated = validate_query(sql, self.catalog, dialect=self.adapter.dialect)
+            eff_catalog = _effective_catalog(self.adapter, self.catalog, validated.tables)
             validate_aggregates(
                 validated.ast,
                 validated.tables,
-                self.catalog,
+                eff_catalog,
                 self.policy,
                 role,
             )
@@ -89,7 +128,7 @@ class MaskingGateway:
         rewritten = rewrite_query(
             ast=validated.ast,
             cte_names=validated.cte_names,
-            catalog=self.catalog,
+            catalog=eff_catalog,
             policy=self.policy,
             role=role,
             dialect=self.adapter.dialect,

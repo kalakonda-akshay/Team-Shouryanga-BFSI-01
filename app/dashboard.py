@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 
 from adapters.sqlite_adapter import SQLiteAdapter
 from audit.logger import AuditLogger
-from engine.gateway import MaskingGateway
+from engine.gateway import MaskingGateway, find_unscanned_columns
 from engine.leak_check import compute_leak_score
 from engine.validator import QueryValidationError
 from policy.policy_loader import load_policy
@@ -86,6 +86,23 @@ def main() -> None:
                     adapter.close()
             except Exception as exc:
                 st.error(f"Scan failed: {exc}")
+
+    # New Column Alarm: check if any DB columns were added after the last scan
+    if CATALOG_PATH.exists():
+        try:
+            _alarm_adapter = _get_adapter(backend)
+            try:
+                _unscanned = find_unscanned_columns(_alarm_adapter, load_catalog(CATALOG_PATH))
+            finally:
+                _alarm_adapter.close()
+            if _unscanned:
+                cols_str = ", ".join(f"{t}.{c}" for t, c in _unscanned)
+                st.warning(
+                    f"NEW COLUMN ALARM: {len(_unscanned)} unscanned column(s) detected ({cols_str}). "
+                    "They are redacted for non-Admins until you click 'Rescan Database'."
+                )
+        except Exception:
+            pass
 
     tab_query, tab_hack, tab_catalog, tab_leak, tab_audit = st.tabs(
         ["Query & Role Comparison", "Try to Hack It", "Tag Catalog", "Leak Score", "Audit Log"]
