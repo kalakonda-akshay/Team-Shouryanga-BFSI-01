@@ -1,86 +1,69 @@
 # Smart Data Masking System for PII Protection (ZENITH'26 BFSI-01)
 
-A database-agnostic SQL masking gateway that automatically scans schemas and row samples, tags sensitive fields, and dynamically masks query results at execution time by user role (`Admin`, `Support`, `Analyst`) without modifying underlying data.
+A database-agnostic SQL masking gateway for **Saffron Bank Ltd** that automatically scans schemas and row samples, tags sensitive fields, and dynamically masks query results at execution time by user role (`Admin`, `Support`, `Analyst`) without altering stored data.
 
-## Quickstart (SQLite)
+## How to Run
 
 ```powershell
-# 1. Create and activate virtual environment
+# 1. Create virtual environment & install dependencies
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-
-# 2. Install dependencies
 pip install -r requirements.txt
 
-# 3. Configure environment
+# 2. Configure environment (MASKING_SALT is required; gateway refuses to start without it)
 copy .env.example .env
 
-# 4. Scan database and generate config/catalog.yaml
+# 3. Scan SQLite database -> config/catalog.yaml
 python -m app.cli scan --backend sqlite
 
-# 5. Run the test suite
+# 4. Run full test suite (SQLite + live PostgreSQL parity)
 pytest -v
 
-# 6. Launch the Streamlit dashboard
+# 5. Run automated leak score across all 9 tables
+python -m app.cli leak-score --backend sqlite --limit 20
+
+# 6. Verify tamper-evident audit hash chain
+python -m app.cli audit --verify
+
+# 7. Launch Streamlit dashboard
 streamlit run app/dashboard.py
 ```
 
-### CLI Usage
+### PostgreSQL Setup
 
-```powershell
-# Run a query as Admin, Support, or Analyst
-python -m app.cli query --backend sqlite --role Support --sql "SELECT c.cust_nm, a.curr_bal, k.CARD_NO FROM customers c JOIN accounts a ON c.customer_id = a.customer_id JOIN cards k ON a.account_no = k.LINKED_ACCT LIMIT 5"
-
-# View recent audit log entries
-python -m app.cli audit --limit 10
-```
-
-### Switching to PostgreSQL 16
-
-Start PostgreSQL 16 (e.g., `docker compose up -d` inside the data pack folder, or a local PostgreSQL 16 instance loaded with `sql/postgres/01_schema.sql` and `02_data.sql`), verify `POSTGRES_DSN` in `.env`, and run:
-
-```powershell
-python -m app.cli scan --backend postgres
-python -m app.cli query --backend postgres --role Analyst --sql 'SELECT "CARD_REF", "CARD_NO" FROM cards LIMIT 5'
-```
+Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL (with `CREATE EXTENSION IF NOT EXISTS pgcrypto;`), set `POSTGRES_DSN` in `.env`, and pass `--backend postgres` to `app.cli` or select `postgres` in the dashboard sidebar.
 
 ## Architecture
 
-- **`adapters/`**: `DatabaseAdapter` interface (`base.py`) with read-only `SQLiteAdapter` (`sqlite_adapter.py`) and `PostgresAdapter` (`postgres_adapter.py`). Adding a new database (e.g., MySQL) requires only a new adapter and its dialect expressions.
-- **`scanner/`**: Combines column-name rules (abbreviations, Hinglish like `pita_nm`, case-insensitive) with value-pattern detectors (`rules.py`) to write `config/catalog.yaml` while preserving manual overrides in `config/overrides.yaml`.
-- **`policy/`**: `config/policy.yaml` maps `role × tag × sub_type` to actions (`show`, `partial`, `hash`, `band`, `scrub`, `redact`). All mask functions live in `policy/masks.py`.
-- **`engine/`**: `validator.py` enforces single-`SELECT` AST validation, function allow-listing, and fail-closed table/column checks. `rewriter.py` replaces every base-table reference (including inside joins, subqueries, CTEs, and `UNION`s) with a masked subquery *before* filters, joins, grouping, or ordering. `gateway.py` orchestrates validation, rewriting, read-only execution, error sanitization, and auditing.
-- **`audit/`**: `logger.py` appends structured JSONL audit records (user, role, dialect, status, original/rewritten SQL, tables, row count, latency) without ever logging returned values or secrets.
-- **`app/`**: `cli.py` and `dashboard.py` (Streamlit), both calling `MaskingGateway`.
+- **`adapters/`**: `DatabaseAdapter` interface (`base.py`) with read-only `SQLiteAdapter` (`mode=ro`, `PRAGMA query_only=ON`) and `PostgresAdapter` (`default_transaction_read_only=on`, quoted uppercase identifiers).
+- **`scanner/`**: Header rules (abbreviations, Hinglish like `pita_nm`, case-insensitive) + value-pattern detectors (`rules.py`) writing `config/catalog.yaml` while preserving manual overrides in `config/overrides.yaml`.
+- **`policy/`**: `config/policy.yaml` maps `role × tag × sub_type` to `show`, `partial`, `hash`, `band`, `scrub`, or `redact`. Mask functions live in `policy/masks.py`.
+- **`engine/`**:
+  - `validator.py`: Single-`SELECT` AST validator, function allow-list, CTE table-shadowing rejection, system-catalog blocking, and aggregate lineage checks (`SUM`/`AVG` rejected on any masked column; `MIN`/`MAX` rejected on `band`/`hash` columns, including through aliases, subqueries, and CTEs).
+  - `rewriter.py`: Replaces every base-table reference (including inside joins, subqueries, CTEs, and `UNION`s) with a masked subquery *before* filters, joins, grouping, or ordering, with projection pruning and `show`-column filter pushdown.
+  - `gateway.py`: Requires `MASKING_SALT`, detects newly added unscanned DB columns (redacting them for non-Admins), executes read-only, sanitizes non-Admin errors, and logs to `AuditLogger`.
+  - `leak_check.py`: Runs `SELECT *` on every table as `Support` and `Analyst` and counts raw sensitive leaks.
+- **`audit/`**: `logger.py` strips string/numeric literals from logged SQL and chains each JSONL entry to the previous one via SHA-256 (`prev_hash` → `entry_hash`), with `verify_chain()`.
+- **`app/`**: `cli.py` and `dashboard.py` (Query & Role Comparison, Try to Hack It, Tag Catalog, New Column Alarm, Leak Score, Audit Log + Chain Verify).
 
-## Demo Walkthrough
+## Security Rules
 
-1. **Scan & Tag Catalog**: Run `python -m app.cli scan --backend sqlite` and inspect `config/catalog.yaml` (or the **Tag Catalog** tab in Streamlit) to see tags, confidence scores, and reasons (including `col_7` detected as PAN and `rrn`/`ref_no` kept as `NONE`).
-2. **Side-by-Side Role Comparison**: Run the **Customer 360 (Join)** preset in Streamlit's **Compare Admin vs Support vs Analyst Side-by-Side** view.
-3. **Cheat Attempt**: Run `SELECT "CARD_REF", "CARD_NO" FROM cards WHERE "CARD_NO" = '4111111199541924'` as `Analyst` — returns `0` rows because `CARD_NO` is hashed before `WHERE` runs.
-4. **Backend Switch**: Switch backend to `postgres` in the sidebar or `--backend postgres` in CLI.
-5. **Audit & Immutability**: Check the **Audit Log** tab (`audit_logs/audit.jsonl`) and verify underlying tables are untouched.
+- **Fail-closed**: Unscanned tables are rejected; newly added unscanned columns are automatically redacted for non-Admins; unknown roles/tags default to `redact`; missing `MASKING_SALT` refuses startup.
+- **Single `SELECT` only**: Rejects DML, DDL, `PRAGMA`, `ATTACH`, multi-statements, system schemas (`sqlite_*`, `pg_*`, `information_schema`), functions outside `ALLOWED_FUNCTIONS`, and CTEs that shadow real table names.
+- **No data in logs or errors**: Returned values and `MASKING_SALT` are never logged; SQL literals are replaced with `'?'`/`?` before writing to `audit_logs/audit.jsonl`; DB error details are hidden from non-Admins.
 
-## Scanner Accuracy & Latency
+## Test Results, Accuracy & Timings
 
-Evaluated against `config/ground_truth.yaml` (`python -m scanner.evaluator`) across all **120 columns** in the 9 Saffron Bank tables:
-
-- **Exact Tag Matches**: `120 / 120` (`100.00%`)
-- **Sensitive (non-`NONE`) Precision / Recall**: `100.00%` / `100.00%`
-  - `PII_HIGH`: P=100.00%, R=100.00% (`TP=8, FP=0, FN=0`)
-  - `PII_MEDIUM`: P=100.00%, R=100.00% (`TP=12, FP=0, FN=0`)
-  - `FINANCIAL_CONFIDENTIAL`: P=100.00%, R=100.00% (`TP=10, FP=0, FN=0`)
-  - `FREE_TEXT`: P=100.00%, R=100.00% (`TP=6, FP=0, FN=0`)
-  - `NONE`: P=100.00%, R=100.00% (`TP=84, FP=0, FN=0`)
-
-Median query latency on SQLite (20-row 3-table join: `customers` ⋈ `accounts` ⋈ `cards`):
-- **Admin**: `1.84 ms`
-- **Support**: `512.34 ms`
-- **Analyst**: `2409.60 ms`
+- **Test Suite (`pytest -v`)**: **64 passed, 0 skipped** (SQLite + live PostgreSQL parity, attack suite, scanner, masks, leak score, new column alarm, hash-chained audit log).
+- **Leak Score (`app.cli leak-score --limit 20`)**: **0 leaks / 1,440 sensitive cells (`100.00%` leak-free)** across all 9 tables.
+- **Scanner Accuracy**:
+  - **Saffron Bank (`config/ground_truth.yaml`)**: **120 / 120** exact matches (`100.00%` precision & recall).
+  - **Unseen Renamed Schema (`records_x`, opaque columns `f1`..`f14`)**: **12 / 15** exact matches (`100.00%` precision, `75.00%` recall). Misses: `f8` (unlabelled `YYYY-MM-DD` DOB), `f9` (unlabelled person name), `f10` (unlabelled float balance).
+- **Median Query Latency (20-row 3-table join, SQLite)**:
+  - `Admin`: `2.22 ms` | `Support`: `520.25 ms` | `Analyst`: `2542.56 ms`
 
 ## Known Limits
 
-- **Subquery materialization overhead**: Wrapping base tables in masked subqueries prevents SQLite from pushing filters/limits into raw indexes on non-Admin queries, increasing latency on multi-table joins (as seen in the 2.4 s Analyst join above).
-- **Live PostgreSQL parity**: `test_postgres_live_parity_with_sqlite` skips automatically when PostgreSQL 16 is not running on `127.0.0.1:55432`.
-- **Single-statement SELECT only**: Multi-statement scripts, DDL/DML, `PRAGMA`, `ATTACH`, system catalogs, and functions outside `ALLOWED_FUNCTIONS` are rejected by design.
-- **Regex-based free-text scrubbing**: `mask_scrub` scrubs structured patterns (cards, PAN, Aadhaar, SSN, email, UPI, phone, account numbers, and common JSON PII keys); unstructured free-text person names inside prose are not NER-redacted.
+- **Join subquery materialization**: Wrapping base tables in masked subqueries prevents SQLite from pushing join/limit plans into raw indexes on non-Admin multi-table joins (~2.5 s on the 3-table Analyst join).
+- **Unlabelled non-pattern columns**: Without column names, generic dates (`YYYY-MM-DD`), 2-word names, and plain floats cannot be reliably distinguished from non-PII dates/cities/rates by regex alone (reflected in the 75% unseen-schema recall).
+- **Regex free-text scrubbing**: `mask_scrub` scrubs structured PII patterns, signatures, holder phrases, addresses with pincodes, and JSON PII keys; arbitrary prose names without context cues are not NER-redacted.
