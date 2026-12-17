@@ -61,6 +61,33 @@ def test_postgres_rewriter_produces_valid_postgres_sql(role: str) -> None:
         assert "SHA256" in rewritten.upper()
 
 
+@pytest.mark.parametrize("role", ["Support", "Analyst"])
+def test_postgres_nested_subquery_rewrites_all_inner_tables(role: str) -> None:
+    catalog = load_catalog("config/catalog.yaml")
+    policy = load_policy("config/policy.yaml")
+    sql = (
+        'SELECT c FROM (SELECT "CARD_NO" AS c FROM '
+        '(SELECT "CARD_NO" FROM cards LIMIT 5) t1) t2'
+    )
+    validated = validate_query(sql, catalog, dialect="postgres")
+    rewritten = rewrite_query(
+        validated.ast,
+        validated.cte_names,
+        catalog,
+        policy,
+        role=role,
+        dialect="postgres",
+    )
+    parsed = sqlglot.parse_one(rewritten, read="postgres")
+    # Every base table reference to cards must be wrapped in a masked subquery
+    raw_tables = [t for t in parsed.find_all(sqlglot.exp.Table) if t.name.lower() == "cards"]
+    assert len(raw_tables) == 1  # only inside the innermost masked subquery
+    if role == "Support":
+        assert "XXXX-XXXX" in rewritten
+    else:
+        assert "SHA256" in rewritten.upper()
+
+
 def test_postgres_live_parity_with_sqlite(tmp_path: Path) -> None:
     pg = _try_postgres_adapter()
     if pg is None:

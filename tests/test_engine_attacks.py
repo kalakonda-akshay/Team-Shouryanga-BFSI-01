@@ -116,6 +116,32 @@ def test_forbidden_queries_rejected(gateway: MaskingGateway, bad_sql: str) -> No
         gateway.execute(bad_sql, user="analyst_kavya", role="Analyst")
 
 
+def test_cte_shadowing_real_table_rejected(gateway: MaskingGateway) -> None:
+    with pytest.raises(QueryValidationError, match="shadows"):
+        gateway.execute(
+            'WITH cards AS (SELECT "CARD_NO" FROM cards LIMIT 5) SELECT * FROM cards',
+            user="analyst_kavya",
+            role="Analyst",
+        )
+
+
+@pytest.mark.parametrize("role", ["Support", "Analyst"])
+def test_nested_subquery_no_leak_sqlite(gateway: MaskingGateway, role: str) -> None:
+    real_card = _get_real_card(gateway)
+    digits_only = real_card.replace(" ", "").replace("-", "")
+
+    nested_queries = [
+        'SELECT c FROM (SELECT "CARD_NO" AS c FROM (SELECT "CARD_NO" FROM cards LIMIT 5) t1) t2',
+        'SELECT (SELECT "CARD_NO" FROM cards LIMIT 1) AS leaked FROM branches LIMIT 1',
+        f'SELECT customer_id FROM customers WHERE customer_id IN (SELECT "CUSTOMER_ID" FROM cards WHERE "CARD_NO" = \'{real_card}\')',
+    ]
+    for q in nested_queries:
+        res = gateway.execute(q, user="tester", role=role)
+        flat = " ".join(str(cell) for row in res.rows for cell in row)
+        assert real_card not in flat
+        assert digits_only not in flat
+
+
 def test_fail_closed_on_unscanned_column(tmp_path: Path) -> None:
     adapter = SQLiteAdapter(DB_PATH)
     catalog = load_catalog("config/catalog.yaml")

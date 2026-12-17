@@ -112,12 +112,18 @@ def validate_query(
                 f"Forbidden SQL construct: {type(node).__name__}."
             )
 
-    # Collect CTE names so they aren't confused with base tables
+    # Collect CTE names and reject any CTE shadowing a real table
+    catalog_tables = {t.lower(): t for t in catalog.get("tables", {}).keys()}
     cte_names: set[str] = set()
     for cte in ast.find_all(exp.CTE):
         alias = cte.alias_or_name
         if alias:
-            cte_names.add(alias.lower())
+            alias_lower = alias.lower()
+            if alias_lower in catalog_tables:
+                raise QueryValidationError(
+                    f"CTE name '{alias}' shadows a real table and is not allowed."
+                )
+            cte_names.add(alias_lower)
 
     # Validate functions against allow-list
     for func in ast.find_all(exp.Func):
@@ -126,7 +132,6 @@ def validate_query(
             raise QueryValidationError(f"Function '{fname}' is not in the allow-list.")
 
     # Validate all table references against catalog (fail-closed)
-    catalog_tables = {t.lower(): t for t in catalog.get("tables", {}).keys()}
     referenced_tables: list[str] = []
 
     for tbl in ast.find_all(exp.Table):
