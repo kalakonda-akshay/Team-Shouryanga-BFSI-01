@@ -66,6 +66,17 @@ def _postgres_partial_sql(col_sql: str, sub_type: str) -> str:
         return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE 'XXXXXX' || RIGHT({digits}, 4) END"
     if sub_type == "dob":
         return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE SUBSTRING({txt} FROM 1 FOR 4) || '-XX-XX' END"
+    if sub_type == "name":
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL "
+            f"ELSE REGEXP_REPLACE(TRIM(REGEXP_REPLACE({txt}, '\\s+', ' ', 'g')), '([^\\s])[^\\s]*', '\\1***', 'g') END"
+        )
+    if sub_type == "address":
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL "
+            f"WHEN LENGTH(TRIM({txt})) > 8 THEN '***' || RIGHT(TRIM({txt}), 6) "
+            f"ELSE '***' END"
+        )
     return f"CASE WHEN {col_sql} IS NULL THEN NULL ELSE '***' END"
 
 

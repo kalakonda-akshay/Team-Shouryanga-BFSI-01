@@ -120,6 +120,12 @@ def test_postgres_live_parity_with_sqlite(tmp_path: Path) -> None:
         sq_t = sq_gw.execute(ticket_sql, user="parity", role="Support")
         assert pg_t.rows == sq_t.rows
 
+        # Parity on Support name & address partial masking
+        cust_sql = "SELECT customer_id, cust_nm, addr_line1 FROM customers ORDER BY customer_id LIMIT 5"
+        pg_c = pg_gw.execute(cust_sql, user="parity", role="Support")
+        sq_c = sq_gw.execute(cust_sql, user="parity", role="Support")
+        assert pg_c.rows == sq_c.rows
+
         meta_sql = "SELECT kyc_id, kyc_meta FROM kyc_records WHERE CAST(kyc_meta AS TEXT) LIKE '%father_name%' ORDER BY kyc_id LIMIT 5"
         pg_m = pg_gw.execute(meta_sql, user="parity", role="Support")
         sq_m = sq_gw.execute(meta_sql, user="parity", role="Support")

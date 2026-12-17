@@ -47,7 +47,7 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
   - `gateway.py`: Requires `MASKING_SALT`, detects newly added unscanned DB columns (redacting them for non-Admins), executes read-only, sanitizes non-Admin errors, and logs to `AuditLogger`.
   - `leak_check.py`: Runs `SELECT *` on every table as `Support` and `Analyst` and counts raw sensitive leaks.
 - **`audit/`**: `logger.py` strips string/numeric literals from logged SQL and chains each JSONL entry to the previous one via SHA-256 (`prev_hash` → `entry_hash`), with `verify_chain()`.
-- **`app/`**: `cli.py` and `dashboard.py` (Query & Role Comparison, Try to Hack It, Tag Catalog, New Column Alarm, Leak Score, Audit Log + Chain Verify).
+- **`app/`**: `cli.py`, `dashboard.py` (Query & Role Comparison, Try to Hack It, Tag Catalog + Policy Matrix, New Column Alarm, Leak Score, Audit Log + Chain Verify), and `api.py` (thin Starlette REST API).
 
 ## Security Rules
 
@@ -57,13 +57,13 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
 
 ## Test Results, Accuracy & Timings
 
-- **Test Suite (`pytest -v`)**: **64 passed, 0 skipped** (SQLite + live PostgreSQL parity, attack suite, scanner, masks, leak score, new column alarm, hash-chained audit log).
+- **Test Suite (`pytest -v`)**: **65 passed, 0 skipped** (SQLite + live PostgreSQL parity, attack suite, scanner, masks, leak score, REST API, new column alarm, hash-chained audit log).
 - **Leak Score (`app.cli leak-score --limit 20`)**: **0 leaks / 1,440 sensitive cells (`100.00%` leak-free)** across all 9 tables.
 - **Scanner Accuracy**:
   - **Saffron Bank (`config/ground_truth.yaml`)**: **120 / 120** exact matches (`100.00%` precision & recall).
   - **Unseen Renamed Schema (`records_x`, opaque columns `f1`..`f14`)**: **12 / 15** exact matches (`100.00%` precision, `75.00%` recall). Misses: `f8` (unlabelled `YYYY-MM-DD` DOB), `f9` (unlabelled person name), `f10` (unlabelled float balance).
 - **Median Query Latency (20-row 3-table join, SQLite)**:
-  - `Admin`: `2.22 ms` | `Support`: `520.25 ms` | `Analyst`: `2542.56 ms`
+  - `Admin`: `2.50 ms` | `Support`: `261.84 ms` | `Analyst`: `1001.47 ms`
 
 ## Known Limits
 

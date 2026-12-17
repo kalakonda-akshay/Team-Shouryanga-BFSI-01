@@ -117,7 +117,7 @@ def mask_partial(value: Any, sub_type: str = "general") -> str | None:
 
     if sub_type == "name":
         parts = s.split()
-        return " ".join((p[0] + "***") if len(p) > 1 else "*" for p in parts)
+        return " ".join(p[0] + "***" for p in parts)
 
     if sub_type == "dob":
         if len(s) >= 4 and s[:4].isdigit():
