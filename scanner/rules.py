@@ -250,9 +250,9 @@ def classify_column(
 
         # JSON / free-text with embedded PII
         json_pii_rate = _match_rate(str_samples, _is_json_with_pii)
-        if json_pii_rate >= 0.3 or (hint and hint[0] == "FREE_TEXT"):
+        embedded_rate = _match_rate(str_samples, _has_embedded_pii)
+        if json_pii_rate >= 0.3 or embedded_rate >= 0.3 or (hint and hint[0] == "FREE_TEXT"):
             sub_type = "json" if json_pii_rate >= 0.3 or "json" in data_type.lower() else "text"
-            embedded_rate = _match_rate(str_samples, _has_embedded_pii)
             reason = (
                 f"Free-text/{sub_type} column with embedded PII in {max(json_pii_rate, embedded_rate):.0%} of samples"
                 if max(json_pii_rate, embedded_rate) > 0

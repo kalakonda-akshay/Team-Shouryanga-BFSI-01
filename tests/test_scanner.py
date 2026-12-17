@@ -103,3 +103,92 @@ def test_full_sqlite_scan_produces_complete_catalog(tmp_path: Path) -> None:
 
     out = write_catalog(catalog, tmp_path / "catalog.yaml")
     assert out.exists()
+
+
+def test_scanner_on_unseen_renamed_schema(tmp_path: Path) -> None:
+    """Evaluate scanner on a second schema with opaque column names (f1..f14)."""
+    import sqlite3
+
+    db_file = tmp_path / "unseen_schema.db"
+    conn = sqlite3.connect(db_file)
+    conn.execute(
+        "CREATE TABLE records_x ("
+        "id TEXT PRIMARY KEY, "
+        "f1 TEXT, f2 TEXT, f3 TEXT, f4 TEXT, f5 TEXT, f6 TEXT, f7 TEXT, "
+        "f8 TEXT, f9 TEXT, f10 REAL, f11 TEXT, f12 TEXT, f13 TEXT, f14 TEXT)"
+    )
+    rows = [
+        (
+            "R1",
+            "QWNPS0000H",
+            "2511 2909 9946",
+            "4111111199541924",
+            "935-22-8793",
+            "anita.rao@saffronbank.example",
+            "+91-90000-10044",
+            "anita99@saffronupi",
+            "1991-04-12",
+            "Anita Rao",
+            145230.50,
+            '{"src": "ONLINE", "father_name": "Ramesh Rao"}',
+            "Please block card 5105105184750255 and email anita.rao@saffronbank.example",
+            "ACTIVE",
+            "Mumbai",
+        ),
+        (
+            "R2",
+            "EAKPM0000N",
+            "6579 3861 5452",
+            "4111 1111 5465 5149",
+            "960-46-5982",
+            "ravi.k@inbox.example",
+            "9000039939",
+            "ravi@saffronupi",
+            "1988-11-23",
+            "Ravi Kumar",
+            28900.00,
+            '{"src": "BRANCH", "father_name": "Suresh Kumar"}',
+            "Lost card 4012888857911453 on train",
+            "CLOSED",
+            "Delhi",
+        ),
+    ]
+    conn.executemany("INSERT INTO records_x VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+    conn.commit()
+    conn.close()
+
+    expected = {
+        "id": "NONE",
+        "f1": "PII_HIGH",
+        "f2": "PII_HIGH",
+        "f3": "PII_HIGH",
+        "f4": "PII_HIGH",
+        "f5": "PII_MEDIUM",
+        "f6": "PII_MEDIUM",
+        "f7": "PII_MEDIUM",
+        "f8": "PII_MEDIUM",
+        "f9": "PII_MEDIUM",
+        "f10": "FINANCIAL_CONFIDENTIAL",
+        "f11": "FREE_TEXT",
+        "f12": "FREE_TEXT",
+        "f13": "NONE",
+        "f14": "NONE",
+    }
+
+    adapter = SQLiteAdapter(db_file)
+    try:
+        catalog = scan_database(adapter, sample_limit=50)
+    finally:
+        adapter.close()
+
+    cols = catalog["tables"]["records_x"]["columns"]
+    tp = sum(1 for k, t in expected.items() if t != "NONE" and cols[k]["tag"] != "NONE")
+    fp = sum(1 for k, t in expected.items() if t == "NONE" and cols[k]["tag"] != "NONE")
+    fn = sum(1 for k, t in expected.items() if t != "NONE" and cols[k]["tag"] == "NONE")
+    exact = sum(1 for k, t in expected.items() if cols[k]["tag"] == t)
+    precision = tp / (tp + fp) if (tp + fp) else 0.0
+    recall = tp / (tp + fn) if (tp + fn) else 0.0
+    misses = {k: (expected[k], cols[k]["tag"]) for k in expected if cols[k]["tag"] != expected[k]}
+    print(f"\nUnseen schema: exact={exact}/{len(expected)}, P={precision:.2%}, R={recall:.2%}, misses={misses}")
+    assert precision == 1.0
+    assert recall >= 0.75
