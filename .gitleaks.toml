@@ -1,0 +1,10 @@
+title = "Saffron Bank Smart Data Masking Gateway - Gitleaks Config"
+
+[allowlist]
+description = "Allow synthetic test fixtures and .env.example placeholders"
+paths = [
+  '''^\.env\.example$''',
+  '''^tests/''',
+  '''^README\.md$''',
+  '''^DEMO\.md$''',
+]
