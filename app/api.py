@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+import yaml
 from dotenv import load_dotenv
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -13,7 +14,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 from adapters.sqlite_adapter import SQLiteAdapter
 from agents.orchestrator import AgentOrchestrator
@@ -30,8 +32,10 @@ from scanner.scanner import load_catalog
 load_dotenv()
 
 DEFAULT_SQLITE_PATH = "B1_Smart_Data_Masking_PII (1)/B1_Smart_Data_Masking_PII/sql/sqlite/saffron_bank.db"
+FALLBACK_SQLITE_PATH = "demo_data/saffron_bank.db"
 CATALOG_PATH = Path("config/catalog.yaml")
 POLICY_PATH = Path("config/policy.yaml")
+FRONTEND_DIST_DIR = Path("frontend/dist")
 
 
 MAX_SQL_LENGTH = 10_000
@@ -47,7 +51,9 @@ def _validate_backend(backend: str) -> str:
 def _get_adapter(backend: str):
     _validate_backend(backend)
     if backend == "sqlite":
-        return SQLiteAdapter(os.environ.get("SQLITE_DB_PATH", DEFAULT_SQLITE_PATH))
+        configured = os.environ.get("SQLITE_DB_PATH", DEFAULT_SQLITE_PATH)
+        db_path = configured if Path(configured).exists() else FALLBACK_SQLITE_PATH
+        return SQLiteAdapter(db_path)
     if backend == "postgres":
         from adapters.postgres_adapter import PostgresAdapter
 
@@ -263,6 +269,33 @@ _ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
+async def local_policy_endpoint(_request: Request) -> JSONResponse:
+    """Serve parsed config/policy.yaml for the React Policy Matrix view."""
+    if not POLICY_PATH.exists():
+        return JSONResponse({"error": "policy.yaml not found."}, status_code=404)
+    doc = yaml.safe_load(POLICY_PATH.read_text(encoding="utf-8")) or {}
+    return JSONResponse(doc)
+
+
+_API_ROUTES = [
+    Route("/health", health, methods=["GET"]),
+    Route("/auth/login", login_endpoint, methods=["POST"]),
+    Route("/break-glass", break_glass_endpoint, methods=["POST"]),
+    Route("/query", query_endpoint, methods=["POST"]),
+    Route("/catalog", catalog_endpoint, methods=["GET"]),
+    Route("/audit/verify", audit_verify_endpoint, methods=["GET"]),
+    Route("/leak-score", leak_score_endpoint, methods=["GET"]),
+    Route("/agents/run", agents_run_endpoint, methods=["GET"]),
+]
+
+_ROUTES: list[Route | Mount] = [
+    *_API_ROUTES,
+    Mount("/api", routes=_API_ROUTES),
+    Route("/local/policy", local_policy_endpoint, methods=["GET"]),
+]
+if FRONTEND_DIST_DIR.exists():
+    _ROUTES.append(Mount("/", app=StaticFiles(directory=str(FRONTEND_DIST_DIR), html=True)))
+
 app = Starlette(
     debug=False,
     middleware=[
@@ -274,14 +307,5 @@ app = Starlette(
         ),
         Middleware(_SecurityHeadersMiddleware),
     ],
-    routes=[
-        Route("/health", health, methods=["GET"]),
-        Route("/auth/login", login_endpoint, methods=["POST"]),
-        Route("/break-glass", break_glass_endpoint, methods=["POST"]),
-        Route("/query", query_endpoint, methods=["POST"]),
-        Route("/catalog", catalog_endpoint, methods=["GET"]),
-        Route("/audit/verify", audit_verify_endpoint, methods=["GET"]),
-        Route("/leak-score", leak_score_endpoint, methods=["GET"]),
-        Route("/agents/run", agents_run_endpoint, methods=["GET"]),
-    ],
+    routes=_ROUTES,
 )

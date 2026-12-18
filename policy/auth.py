@@ -17,6 +17,7 @@ from policy.masks import get_masking_salt
 DEFAULT_USERS_CSV = Path(
     "B1_Smart_Data_Masking_PII (1)/B1_Smart_Data_Masking_PII/data/users.csv"
 )
+FALLBACK_USERS_CSV = Path("demo_data/users.csv")
 
 
 class AuthError(ValueError):
@@ -42,6 +43,8 @@ def _jwt_secret() -> bytes:
 def load_users(csv_path: str | Path = DEFAULT_USERS_CSV) -> dict[str, dict[str, str]]:
     """Load demo users from users.csv keyed by username."""
     path = Path(csv_path)
+    if not path.exists():
+        path = FALLBACK_USERS_CSV
     if not path.exists():
         return {}
     users: dict[str, dict[str, str]] = {}

@@ -3,11 +3,12 @@ services:
     name: saffron-masking-dashboard
     runtime: docker
     plan: free
+    dockerCommand: uvicorn app.api:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: MASKING_SALT
         generateValue: true
       - key: SQLITE_DB_PATH
-        value: B1_Smart_Data_Masking_PII (1)/B1_Smart_Data_Masking_PII/sql/sqlite/saffron_bank.db
+        value: demo_data/saffron_bank.db
       - key: AUDIT_LOG_PATH
         value: audit_logs/audit.jsonl
 
@@ -20,6 +21,6 @@ services:
       - key: MASKING_SALT
         generateValue: true
       - key: SQLITE_DB_PATH
-        value: B1_Smart_Data_Masking_PII (1)/B1_Smart_Data_Masking_PII/sql/sqlite/saffron_bank.db
+        value: demo_data/saffron_bank.db
       - key: AUDIT_LOG_PATH
         value: audit_logs/audit.jsonl
