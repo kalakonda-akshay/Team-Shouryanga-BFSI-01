@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any
 
 from agents.base import AgentReport, BaseAgent
 from audit.logger import AuditLogger
