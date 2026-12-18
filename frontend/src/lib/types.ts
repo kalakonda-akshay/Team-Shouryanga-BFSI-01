@@ -59,10 +59,11 @@ export interface AuditLogEntry {
 }
 
 export interface AgentReport {
-  agent: string
+  agent_name: string
   status: 'ok' | 'warning' | 'alert'
   summary: string
-  findings: Record<string, unknown>
+  details: Record<string, unknown>
+  ran_at?: string
 }
 
 export interface AgentsRunResponse {

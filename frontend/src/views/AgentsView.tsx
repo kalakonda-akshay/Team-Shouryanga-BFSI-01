@@ -6,10 +6,10 @@ import type { AgentReport, AgentsRunResponse } from '../lib/types'
 import { Card, ErrorPanel, Spinner } from '../components/ui'
 
 const AGENT_META: Record<string, { title: string; role: string }> = {
-  DiscoveryAgent: { title: 'Discovery Agent', role: 'Monitors schema drift & unscanned columns' },
-  PolicyStewardAgent: { title: 'Policy Steward Agent', role: 'Checks policy completeness & fail-closed defaults' },
-  RedTeamAgent: { title: 'Red-Team Agent', role: 'Probes gateway with automated bypass & leak attacks' },
-  AuditWatcherAgent: { title: 'Audit Watcher Agent', role: 'Verifies SHA-256 hash chain & anomaly patterns' },
+  'Discovery & Drift Agent': { title: 'Discovery & Drift Agent', role: 'Monitors schema drift & unscanned columns' },
+  'Policy Steward Agent': { title: 'Policy Steward Agent', role: 'Checks policy completeness & fail-closed defaults' },
+  'Red-Team & Leak-Check Agent': { title: 'Red-Team & Leak-Check Agent', role: 'Probes gateway with automated bypass & leak attacks' },
+  'Audit & Break-Glass Watcher Agent': { title: 'Audit & Break-Glass Watcher Agent', role: 'Verifies SHA-256 hash chain & anomaly patterns' },
 }
 
 function statusStyle(status: AgentReport['status']) {
@@ -84,12 +84,12 @@ export function AgentsView() {
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             {data.agents.map((a) => {
-              const meta = AGENT_META[a.agent] ?? { title: a.agent, role: 'Autonomous governance agent' }
+              const meta = AGENT_META[a.agent_name] ?? { title: a.agent_name, role: 'Autonomous governance agent' }
               const st = statusStyle(a.status)
-              const entries = Object.entries(a.findings ?? {})
+              const entries = Object.entries(a.details ?? {})
               return (
                 <Card
-                  key={a.agent}
+                  key={a.agent_name}
                   title={meta.title}
                   subtitle={meta.role}
                   right={
