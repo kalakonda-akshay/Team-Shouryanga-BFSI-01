@@ -16,7 +16,16 @@ def _load_overrides(overrides_path: Path | None) -> dict[str, dict[str, Any]]:
     if not overrides_path or not overrides_path.exists():
         return {}
     raw = yaml.safe_load(overrides_path.read_text(encoding="utf-8")) or {}
-    return raw.get("overrides", raw) if isinstance(raw, dict) else {}
+    data = raw.get("overrides", raw) if isinstance(raw, dict) else {}
+    flat: dict[str, dict[str, Any]] = {}
+    for k, v in data.items():
+        if isinstance(v, dict) and "tag" in v:
+            flat[k] = v
+        elif isinstance(v, dict):
+            for col_name, col_ov in v.items():
+                if isinstance(col_ov, dict) and "tag" in col_ov:
+                    flat[f"{k}.{col_name}"] = col_ov
+    return flat
 
 
 def scan_database(

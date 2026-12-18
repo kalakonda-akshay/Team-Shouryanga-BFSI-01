@@ -456,7 +456,7 @@ async def catalog_override_endpoint(request: Request) -> JSONResponse:
     overrides_doc: dict[str, Any] = {}
     if OVERRIDES_PATH.exists():
         overrides_doc = yaml.safe_load(OVERRIDES_PATH.read_text(encoding="utf-8")) or {}
-    overrides_doc.setdefault("overrides", {}).setdefault(table, {})[column] = {
+    overrides_doc.setdefault("overrides", {})[f"{table}.{column}"] = {
         "tag": tag,
         "sub_type": sub_type,
         "reason": reason,

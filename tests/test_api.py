@@ -359,3 +359,14 @@ def test_api_mysql_fallback_and_catalog_override(
     assert ov_resp.status_code == 200
     assert json.loads(ov_resp.body)["updated"] is True
     assert tmp_ovr.exists()
+
+    # Rescan preserves manual override via flat table.column key
+    rescan_resp = asyncio.run(
+        api_mod.catalog_rescan_endpoint(_FakeRequest(query_params={"backend": "sqlite"}, headers=auth))
+    )
+    assert rescan_resp.status_code == 200
+    cat_after = json.loads(
+        asyncio.run(api_mod.catalog_endpoint(_FakeRequest(query_params={"backend": "sqlite"}, headers=auth))).body
+    )["catalog"]
+    assert cat_after["tables"]["customers"]["columns"]["city"]["tag"] == "PII_MEDIUM"
+    assert cat_after["tables"]["customers"]["columns"]["city"]["overridden"] is True

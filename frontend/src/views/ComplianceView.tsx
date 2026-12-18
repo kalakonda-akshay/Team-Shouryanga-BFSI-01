@@ -55,10 +55,33 @@ export function ComplianceView() {
         title="Automated Leak Score"
         subtitle={<>Runs <span className="font-mono">SELECT *</span> on every table as Support &amp; Analyst and compares against Admin</>}
         right={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="leak-limit" className="label">Rows / table</label>
             <input id="leak-limit" aria-label="Rows per table" type="number" min={1} max={100} className="input !w-16 tnum" value={limit} onChange={(e) => setLimit(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />
             <button className="btn-dark" onClick={runLeak} disabled={leakBusy}>{leakBusy ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />} Run</button>
+            {leak && (
+              <button
+                className="btn-ghost"
+                onClick={() => {
+                  const cert = {
+                    generated_at: new Date().toISOString(),
+                    project: 'Saffron Bank SQL Masking Gateway (ZENITH 2K26 BFSI-01)',
+                    backend: s.backend,
+                    leak_score: leak,
+                    audit_chain: audit,
+                  }
+                  const blob = new Blob([JSON.stringify(cert, null, 2)], { type: 'application/json' })
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url
+                  a.download = `saffron_compliance_certificate_${s.backend}.json`
+                  a.click()
+                  URL.revokeObjectURL(url)
+                }}
+              >
+                <Download className="h-3.5 w-3.5" /> Certificate
+              </button>
+            )}
           </div>
         }
       >

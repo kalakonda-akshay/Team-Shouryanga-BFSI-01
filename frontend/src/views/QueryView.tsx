@@ -51,6 +51,13 @@ export function QueryView() {
   const [view, setView] = useState<View>('panels')
   const [rowIdx, setRowIdx] = useState(0)
   const [showSchema, setShowSchema] = useState(false)
+  const [history, setHistory] = useState<string[]>([])
+
+  function recordHistory(q: string) {
+    const trimmed = q.trim()
+    if (!trimmed) return
+    setHistory((prev) => [trimmed, ...prev.filter((x) => x !== trimmed)].slice(0, 5))
+  }
 
   function exportCsv(res: QueryResponse, roleLabel: string) {
     const esc = (v: unknown) => {
@@ -71,6 +78,7 @@ export function QueryView() {
     if (busy || !sql.trim()) return
     setBusy('run')
     setCompare(null)
+    recordHistory(sql)
     const out = await s.runQuery(sql)
     setSingle({ role: s.effectiveRole ?? s.role ?? '—', out })
     setBusy(null)
@@ -83,6 +91,7 @@ export function QueryView() {
     setBusy('compare')
     setSingle(null)
     setRowIdx(0)
+    recordHistory(sql)
     const results = await Promise.all(ROLES.map((r) => s.queryAs(ROLE_USERS[r], sql)))
     setCompare({ Admin: results[0], Support: results[1], Analyst: results[2] })
     setBusy(null)
@@ -191,6 +200,22 @@ export function QueryView() {
         )}
         <div className="p-3">
           <SqlEditor value={sql} onChange={(v) => { setSql(v); setPresetId('') }} onRun={run} />
+          {history.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="font-semibold uppercase tracking-wider text-slate-400">Recent:</span>
+              {history.map((h, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => { setSql(h); setPresetId('') }}
+                  title={h}
+                  className="max-w-[240px] truncate rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[10.5px] text-slate-600 hover:border-saffron-500 hover:text-slate-900"
+                >
+                  {h.replace(/\s+/g, ' ')}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
