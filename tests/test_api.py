@@ -179,3 +179,58 @@ def test_api_security_hardening() -> None:
     statuses = [asyncio.run(rl_mw.dispatch(rl_req, _ok_next)).status_code for _ in range(22)]
     assert statuses.count(200) == 20
     assert statuses.count(429) == 2
+
+
+def test_api_new_governance_endpoints(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import app.api as api_mod
+
+    monkeypatch.setenv("AUDIT_LOG_PATH", str(tmp_path / "gov_audit.jsonl"))
+    monkeypatch.setattr(api_mod, "CATALOG_PATH", tmp_path / "catalog.yaml")
+
+    tok = json.loads(
+        asyncio.run(login_endpoint(_FakeRequest({"username": "support_ravi"}))).body
+    )["access_token"]
+    auth_headers = {"Authorization": f"Bearer {tok}"}
+
+    # Policy endpoint returns roles
+    pol_resp = asyncio.run(api_mod.local_policy_endpoint(_FakeRequest()))
+    assert pol_resp.status_code == 200
+    assert "roles" in json.loads(pol_resp.body)
+
+    # Break-glass grant -> revoke lifecycle
+    grant_resp = asyncio.run(
+        break_glass_endpoint(
+            _FakeRequest(
+                {"ticket_id": "INC-99", "reason": "Judge demo", "ttl_minutes": 10},
+                headers=auth_headers,
+            )
+        )
+    )
+    assert grant_resp.status_code == 200
+    revoke_resp = asyncio.run(api_mod.break_glass_revoke_endpoint(_FakeRequest(headers=auth_headers)))
+    assert revoke_resp.status_code == 200
+    assert json.loads(revoke_resp.body)["revoked"] is True
+
+    # Catalog rescan writes catalog to temp path cleanly
+    rescan_resp = asyncio.run(
+        api_mod.catalog_rescan_endpoint(
+            _FakeRequest(query_params={"backend": "sqlite"}, headers=auth_headers)
+        )
+    )
+    assert rescan_resp.status_code == 200
+    assert json.loads(rescan_resp.body)["tables_scanned"] == 9
+
+    # Audit logs endpoint returns recent entries
+    logs_resp = asyncio.run(api_mod.audit_logs_endpoint(_FakeRequest(query_params={"limit": "10"})))
+    assert logs_resp.status_code == 200
+    assert len(json.loads(logs_resp.body)["entries"]) >= 2
+
+    # Agents run endpoint returns all 4 agents
+    agents_resp = asyncio.run(
+        api_mod.agents_run_endpoint(_FakeRequest(query_params={"backend": "sqlite", "limit": "5"}))
+    )
+    assert agents_resp.status_code == 200
+    agents_data = json.loads(agents_resp.body)
+    assert len(agents_data["agents"]) == 4

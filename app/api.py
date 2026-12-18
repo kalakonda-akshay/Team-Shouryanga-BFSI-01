@@ -30,13 +30,14 @@ from policy.auth import AuthError, issue_jwt, load_users, verify_jwt
 from policy.break_glass import BreakGlassStore
 from policy.masks import get_masking_salt
 from policy.policy_loader import load_policy
-from scanner.scanner import load_catalog
+from scanner.scanner import load_catalog, scan_database, write_catalog
 
 load_dotenv()
 
 DEFAULT_SQLITE_PATH = "B1_Smart_Data_Masking_PII (1)/B1_Smart_Data_Masking_PII/sql/sqlite/saffron_bank.db"
 FALLBACK_SQLITE_PATH = "demo_data/saffron_bank.db"
 CATALOG_PATH = Path("config/catalog.yaml")
+OVERRIDES_PATH = Path("config/overrides.yaml")
 POLICY_PATH = Path("config/policy.yaml")
 FRONTEND_DIST_DIR = Path("frontend/dist")
 
@@ -241,6 +242,81 @@ async def audit_verify_endpoint(_request: Request) -> JSONResponse:
     return JSONResponse(_audit_logger().verify_chain())
 
 
+async def audit_logs_endpoint(request: Request) -> JSONResponse:
+    """Return recent sanitized, hash-chained audit log entries (newest first)."""
+    try:
+        limit = int(request.query_params.get("limit", "25"))
+    except ValueError:
+        return JSONResponse({"error": "limit must be an integer."}, status_code=400)
+    if not (1 <= limit <= 100):
+        return JSONResponse({"error": "limit must be between 1 and 100."}, status_code=400)
+    return JSONResponse({"entries": _audit_logger().read_recent(limit=limit)})
+
+
+def _authenticate_bearer(request: Request) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    """Extract and verify a Bearer HS256 JWT from the Authorization header."""
+    headers_lower = {k.lower(): v for k, v in getattr(request, "headers", {}).items()}
+    auth_header = headers_lower.get("authorization", "")
+    if not auth_header.lower().startswith("bearer "):
+        return None, JSONResponse({"error": "Authentication required (Bearer JWT)."}, status_code=401)
+    try:
+        return verify_jwt(auth_header.split(" ", 1)[1].strip()), None
+    except AuthError as exc:
+        return None, JSONResponse({"error": str(exc)}, status_code=401)
+
+
+async def break_glass_revoke_endpoint(request: Request) -> JSONResponse:
+    """Revoke any active Break-Glass temporary Admin elevation for the authenticated user."""
+    claims, err = _authenticate_bearer(request)
+    if err is not None or claims is None:
+        return err  # type: ignore[return-value]
+    user = str(claims["sub"])
+    BreakGlassStore().revoke(user)
+    _audit_logger().log(
+        user=user,
+        role="BreakGlass->Revoked",
+        dialect="system",
+        status="allowed",
+        original_query="BREAK_GLASS_REVOKE",
+        rewritten_query=None,
+        tables=[],
+        row_count=0,
+        latency_ms=0.0,
+    )
+    return JSONResponse({"revoked": True, "user": user})
+
+
+async def catalog_rescan_endpoint(request: Request) -> JSONResponse:
+    """Rescan the selected backend and update config/catalog.yaml (requires Bearer JWT)."""
+    claims, err = _authenticate_bearer(request)
+    if err is not None or claims is None:
+        return err  # type: ignore[return-value]
+    backend = request.query_params.get("backend", "sqlite")
+    try:
+        _validate_backend(backend)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    adapter = _get_adapter(backend)
+    try:
+        cat = scan_database(adapter, sample_limit=100, overrides_path=OVERRIDES_PATH)
+        write_catalog(cat, CATALOG_PATH)
+        alarms = [f"{t}.{c}" for t, c in find_unscanned_columns(adapter, cat)]
+    finally:
+        adapter.close()
+    _audit_logger().log(
+        user=str(claims["sub"]),
+        role=str(claims["role"]),
+        dialect=backend,
+        status="allowed",
+        original_query="CATALOG_RESCAN",
+        rewritten_query=None,
+        tables=list(cat.get("tables", {}).keys()),
+        row_count=len(cat.get("tables", {})),
+        latency_ms=0.0,
+    )
+    return JSONResponse({"tables_scanned": len(cat.get("tables", {})), "backend": backend, "unscanned_alarms": alarms})
+
+
 async def leak_score_endpoint(request: Request) -> JSONResponse:
     """Run automated leak-score check across all catalog tables."""
     backend = request.query_params.get("backend", "sqlite")
@@ -391,11 +467,15 @@ _API_ROUTES = [
     Route("/health", health, methods=["GET"]),
     Route("/auth/login", login_endpoint, methods=["POST"]),
     Route("/break-glass", break_glass_endpoint, methods=["POST"]),
+    Route("/break-glass/revoke", break_glass_revoke_endpoint, methods=["POST"]),
     Route("/query", query_endpoint, methods=["POST"]),
     Route("/catalog", catalog_endpoint, methods=["GET"]),
+    Route("/catalog/rescan", catalog_rescan_endpoint, methods=["POST"]),
     Route("/audit/verify", audit_verify_endpoint, methods=["GET"]),
+    Route("/audit/logs", audit_logs_endpoint, methods=["GET"]),
     Route("/leak-score", leak_score_endpoint, methods=["GET"]),
     Route("/agents/run", agents_run_endpoint, methods=["GET"]),
+    Route("/policy", local_policy_endpoint, methods=["GET"]),
 ]
 
 _ROUTES: list[Route | Mount] = [

@@ -1,8 +1,8 @@
-import { Crosshair, FileCheck2, Landmark, Tags, Terminal, X, type LucideIcon } from 'lucide-react'
+import { Bot, Crosshair, FileCheck2, Landmark, Tags, Terminal, X, type LucideIcon } from 'lucide-react'
 import { useSession } from '../context/Session'
 import { API_DISPLAY } from '../lib/api'
 
-export type ViewId = 'query' | 'hack' | 'catalog' | 'proof'
+export type ViewId = 'query' | 'hack' | 'catalog' | 'proof' | 'agents'
 
 const GROUPS: { label: string; items: { id: ViewId; label: string; sub: string; icon: LucideIcon }[] }[] = [
   { label: 'Workbench', items: [{ id: 'query', label: 'Query & Compare', sub: 'One SQL · three roles', icon: Terminal }] },
@@ -11,6 +11,7 @@ const GROUPS: { label: string; items: { id: ViewId; label: string; sub: string; 
     label: 'Assurance',
     items: [
       { id: 'hack', label: 'Try to Hack It', sub: 'Red-team sandbox', icon: Crosshair },
+      { id: 'agents', label: 'Autonomous Agents', sub: '4-agent governance swarm', icon: Bot },
       { id: 'proof', label: 'Compliance Proof', sub: 'Leak score · audit chain', icon: FileCheck2 },
     ],
   },

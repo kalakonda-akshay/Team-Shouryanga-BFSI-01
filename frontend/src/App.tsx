@@ -7,12 +7,14 @@ import { QueryView } from './views/QueryView'
 import { HackView } from './views/HackView'
 import { CatalogView } from './views/CatalogView'
 import { ComplianceView } from './views/ComplianceView'
+import { AgentsView } from './views/AgentsView'
 
 const TITLES: Record<ViewId, [string, string]> = {
   query: ['Query & 3-Role Comparison', 'Run one statement as Admin, Support and Analyst and see exactly what each role is allowed to see.'],
   hack: ['Try to Hack It', 'Judge red-team sandbox: every attack goes through the real gateway.'],
   catalog: ['PII Tag Catalog & Policy Matrix', 'What the scanner found, and what each role is allowed to see for every tag.'],
-  proof: ['Compliance Proof', 'Automated leak score and the tamper-evident audit chain.'],
+  agents: ['Autonomous Governance Agents', 'Discovery, Policy Steward, Red-Team and Audit Watcher agents running deterministically on your gateway.'],
+  proof: ['Compliance Proof', 'Automated leak score, tamper-evident audit chain, and live sanitized audit log.'],
 }
 
 export default function App() {
@@ -36,6 +38,7 @@ export default function App() {
                   {view === 'query' && <QueryView />}
                   {view === 'hack' && <HackView />}
                   {view === 'catalog' && <CatalogView />}
+                  {view === 'agents' && <AgentsView />}
                   {view === 'proof' && <ComplianceView />}
                 </div>
               </div>

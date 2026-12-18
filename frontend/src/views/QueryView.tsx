@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Columns3, Database, FileText, Fingerprint, Landmark, LifeBuoy, Play, Terminal, type LucideIcon } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Columns3, Database, Download, FileText, Fingerprint, Landmark, LifeBuoy, Play, Table2, Terminal, type LucideIcon } from 'lucide-react'
 import { useSession } from '../context/Session'
 import { BANKING_PRESETS } from '../lib/presets'
 import { ROLES, ROLE_USERS } from '../lib/config'
@@ -50,6 +50,22 @@ export function QueryView() {
   const [busy, setBusy] = useState<'run' | 'compare' | null>(null)
   const [view, setView] = useState<View>('panels')
   const [rowIdx, setRowIdx] = useState(0)
+  const [showSchema, setShowSchema] = useState(false)
+
+  function exportCsv(res: QueryResponse, roleLabel: string) {
+    const esc = (v: unknown) => {
+      const s = v === null || v === undefined ? '' : String(v)
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    }
+    const lines = [res.columns.map(esc).join(','), ...res.rows.map((r) => r.map(esc).join(','))]
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `saffron_${roleLabel.toLowerCase()}_masked.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
 
   async function run() {
     if (busy || !sql.trim()) return
@@ -129,6 +145,9 @@ export function QueryView() {
           <span className="hidden text-[11px] text-slate-500 md:inline">Single SELECT · masking is applied inside the rewritten query</span>
 
           <div className="ml-auto flex items-center gap-2">
+            <button className="btn-ghost" onClick={() => setShowSchema((v) => !v)} title="Browse tables & columns">
+              <Table2 className="h-3.5 w-3.5" /> Schema
+            </button>
             <button className="btn-ghost" disabled={!!busy || !sql.trim()} onClick={runCompare}>
               {busy === 'compare' ? <Spinner className="h-3.5 w-3.5" /> : <Columns3 className="h-3.5 w-3.5" />}
               Compare 3 roles
@@ -140,6 +159,36 @@ export function QueryView() {
             </button>
           </div>
         </div>
+        {showSchema && s.catalog?.catalog.tables && (
+          <div className="max-h-[200px] overflow-y-auto border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 text-[11.5px]">
+            <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+              Schema Explorer (click a column to insert into SQL)
+            </div>
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+              {Object.entries(s.catalog.catalog.tables).map(([tname, tdef]) => (
+                <div key={tname} className="rounded border border-slate-200 bg-white p-2">
+                  <div className="mb-1 font-mono text-[11px] font-semibold text-navy-900">{tname}</div>
+                  <div className="flex flex-wrap gap-1">
+                    {Object.entries(tdef.columns).map(([cname, cmeta]) => {
+                      const ident = /[A-Z]/.test(cname) ? `"${cname}"` : cname
+                      return (
+                        <button
+                          key={cname}
+                          type="button"
+                          onClick={() => { setSql((prev) => `${prev}${prev.endsWith(' ') || prev.endsWith('\n') ? '' : ' '}${ident}`); setPresetId('') }}
+                          title={`${cmeta.tag} (${cmeta.sub_type})`}
+                          className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 hover:border-saffron-500 hover:bg-saffron-50"
+                        >
+                          {cname}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="p-3">
           <SqlEditor value={sql} onChange={(v) => { setSql(v); setPresetId('') }} onRun={run} />
         </div>
@@ -166,6 +215,9 @@ export function QueryView() {
               <CellStats res={single.out.data} />
               <span className="text-slate-500"><b className="text-slate-900">{single.out.data.row_count}</b> rows</span>
               <span className="text-slate-500"><b className="text-slate-900">{single.out.data.latency_ms.toFixed(2)}</b> ms</span>
+              <button className="btn-ghost !py-1 !text-[11px]" onClick={() => single.out.ok && exportCsv(single.out.data, String(single.role))}>
+                <Download className="h-3.5 w-3.5" /> Export CSV
+              </button>
             </div>
           ) : undefined}
           className="animate-fade-up"

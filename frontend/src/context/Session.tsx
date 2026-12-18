@@ -23,6 +23,7 @@ interface SessionValue {
   breakGlass: BreakGlassRecord | null
   breakGlassRemaining: number
   grantBreakGlass: (b: { ticket_id: string; reason: string; ttl_minutes: number }) => Promise<Outcome<BreakGlassRecord>>
+  revokeBreakGlass: () => Promise<void>
   endBreakGlassLocal: () => void
   runQuery: (sql: string) => Promise<Outcome<QueryResponse>>
   /** Stateless login for another identity (compare / red-team); never replaces the session token. */
@@ -33,6 +34,7 @@ interface SessionValue {
   catalogError: string | null
   alarms: string[]
   refreshCatalog: () => Promise<void>
+  rescanCatalog: () => Promise<Outcome<{ tables_scanned: number; backend: Backend; unscanned_alarms: string[] }>>
 }
 
 const Ctx = createContext<SessionValue | null>(null)
@@ -159,18 +161,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  const revokeBreakGlass = useCallback(async () => {
+    if (tokenRef.current) await api.breakGlassRevoke(tokenRef.current)
+    setBreakGlass(null)
+  }, [])
+
+  const rescanCatalog = useCallback(async () => {
+    if (!tokenRef.current) return { ok: false as const, status: 401, error: 'No active JWT.' }
+    const r = await api.rescanCatalog(tokenRef.current, backend)
+    if (r.ok) await refreshCatalog()
+    return r
+  }, [backend, refreshCatalog])
+
   const value = useMemo<SessionValue>(
     () => ({
       username, setUsername, backend, setBackend, branch, setBranch,
       role, effectiveRole, hasToken, loginState, loginError, health,
       breakGlass: bgActive ? breakGlass : null,
       breakGlassRemaining: bgActive ? breakGlassRemaining : 0,
-      grantBreakGlass, endBreakGlassLocal: () => setBreakGlass(null),
+      grantBreakGlass, revokeBreakGlass, endBreakGlassLocal: () => setBreakGlass(null),
       runQuery, loginAs, queryAs,
-      catalog, catalogError, alarms: catalog?.unscanned_alarms ?? [], refreshCatalog,
+      catalog, catalogError, alarms: catalog?.unscanned_alarms ?? [], refreshCatalog, rescanCatalog,
     }),
     [username, backend, branch, role, effectiveRole, hasToken, loginState, loginError, health, breakGlass, bgActive,
-      breakGlassRemaining, grantBreakGlass, runQuery, loginAs, queryAs, catalog, catalogError, refreshCatalog],
+      breakGlassRemaining, grantBreakGlass, revokeBreakGlass, runQuery, loginAs, queryAs, catalog, catalogError, refreshCatalog, rescanCatalog],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

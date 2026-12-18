@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { BadgeCheck, Link2, RefreshCw, ShieldCheck, ShieldX } from 'lucide-react'
 import { useSession } from '../context/Session'
 import { api } from '../lib/api'
-import type { AuditVerify, LeakReport } from '../lib/types'
+import type { AuditLogEntry, AuditVerify, LeakReport } from '../lib/types'
 import { Card, ErrorPanel, Spinner } from '../components/ui'
 
 export function ComplianceView() {
@@ -14,6 +14,8 @@ export function ComplianceView() {
   const [audit, setAudit] = useState<AuditVerify | null>(null)
   const [auditErr, setAuditErr] = useState<string | null>(null)
   const [auditBusy, setAuditBusy] = useState(false)
+  const [logs, setLogs] = useState<AuditLogEntry[]>([])
+  const [logsBusy, setLogsBusy] = useState(false)
 
   const runLeak = useCallback(async () => {
     setLeakBusy(true)
@@ -31,12 +33,20 @@ export function ComplianceView() {
     setAuditBusy(false)
   }, [])
 
-  useEffect(() => { runAudit() }, [runAudit])
+  const loadLogs = useCallback(async () => {
+    setLogsBusy(true)
+    const r = await api.auditLogs(25)
+    if (r.ok) setLogs(r.data.entries)
+    setLogsBusy(false)
+  }, [])
+
+  useEffect(() => { runAudit(); loadLogs() }, [runAudit, loadLogs])
   useEffect(() => { runLeak() }, [s.backend]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const clean = leak && leak.leaked_cells === 0
 
   return (
+    <div className="space-y-4">
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       <Card
         title="Automated Leak Score"
@@ -44,7 +54,7 @@ export function ComplianceView() {
         right={
           <div className="flex items-center gap-2">
             <label className="label">Rows / table</label>
-            <input type="number" min={1} max={200} className="input !w-16 tnum" value={limit} onChange={(e) => setLimit(Math.max(1, Math.min(200, Number(e.target.value) || 1)))} />
+            <input type="number" min={1} max={100} className="input !w-16 tnum" value={limit} onChange={(e) => setLimit(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />
             <button className="btn-dark" onClick={runLeak} disabled={leakBusy}>{leakBusy ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />} Run</button>
           </div>
         }
@@ -139,6 +149,45 @@ export function ComplianceView() {
           </div>
         )}
       </Card>
+    </div>
+
+    <Card
+      title="Recent Audit Log Entries"
+      subtitle="Newest 25 sanitized events from audit_logs/audit.jsonl (literals stripped, zero raw PII)"
+      right={<button className="btn-ghost" onClick={loadLogs} disabled={logsBusy}>{logsBusy ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh</button>}
+    >
+      <div className="max-h-[320px] overflow-auto">
+        <table className="w-full border-separate border-spacing-0 text-left text-[12px]">
+          <thead>
+            <tr className="text-[10.5px] uppercase tracking-wider text-slate-500">
+              {['User', 'Role', 'Status', 'Tables', 'Rows', 'Latency', 'Sanitized SQL'].map((h) => (
+                <th key={h} className="sticky top-0 border-b border-slate-200 bg-slate-50 px-3 py-2 font-semibold">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {logs.map((e, idx) => (
+              <tr key={e.entry_hash ?? idx} className="hover:bg-slate-50/70">
+                <td className="border-b border-slate-100 px-3 py-1.5 font-mono text-[11.5px] font-semibold text-slate-800">{e.user}</td>
+                <td className="border-b border-slate-100 px-3 py-1.5 font-mono text-[11px] text-slate-600">{e.role}</td>
+                <td className="border-b border-slate-100 px-3 py-1.5">
+                  <span className={`rounded px-1.5 py-0.5 font-mono text-[10.5px] font-semibold ${e.status === 'allowed' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
+                    {e.status}
+                  </span>
+                </td>
+                <td className="border-b border-slate-100 px-3 py-1.5 font-mono text-[11px] text-slate-600">{(e.tables ?? []).join(', ') || '—'}</td>
+                <td className="border-b border-slate-100 px-3 py-1.5 font-mono tnum">{e.row_count}</td>
+                <td className="border-b border-slate-100 px-3 py-1.5 font-mono tnum">{Number(e.latency_ms ?? 0).toFixed(1)} ms</td>
+                <td className="max-w-[360px] truncate border-b border-slate-100 px-3 py-1.5 font-mono text-[11px] text-slate-500" title={e.original_query}>{e.original_query}</td>
+              </tr>
+            ))}
+            {logs.length === 0 && (
+              <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-400">No audit entries recorded yet.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Card>
     </div>
   )
 }

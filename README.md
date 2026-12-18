@@ -25,12 +25,20 @@ python -m app.cli leak-score --backend sqlite --limit 20
 # 6. Verify tamper-evident audit hash chain
 python -m app.cli audit --verify
 
-# 7. Launch Streamlit dashboard
-streamlit run app/dashboard.py
-
-# 8. (Optional) Launch REST API (Postman / curl)
+# 7. Launch React + Starlette Web Console (Primary UI + REST API)
+cd frontend && npm install && npm run build && cd ..
 uvicorn app.api:app --host 127.0.0.1 --port 8000
+
+# 8. (Optional) Launch legacy Streamlit dashboard
+streamlit run app/dashboard.py
 ```
+
+### 3-Minute Judge Demo Flow
+1. **Query & Compare**: Run `Customer 360` across `Admin`, `Support`, and `Analyst` side-by-side, open the **Rewritten SQL Drawer**, and export masked CSV.
+2. **Try to Hack It**: Launch `CTE Shadowing`, `SUM(curr_bal)`, and `WHERE on Raw Card` to verify AST rejection and zero-leak masked filtering.
+3. **Tag Catalog & Policy Matrix**: Inspect all 120 classified columns (including opaque `col_7`), RBI/DPDP regulatory mappings, and trigger **Rescan DB**.
+4. **Autonomous Agents**: Run all 4 deterministic governance agents (`DiscoveryAgent`, `PolicyStewardAgent`, `RedTeamAgent`, `AuditWatcherAgent`).
+5. **Compliance Proof**: Verify `100.00% Leak-Free`, the `SHA-256` audit chain, and live sanitized audit log entries.
 
 ### PostgreSQL Setup
 
@@ -46,8 +54,11 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
   - `rewriter.py`: Replaces every base-table reference (including inside joins, subqueries, CTEs, and `UNION`s) with a masked subquery *before* filters, joins, grouping, or ordering, with projection pruning and `show`-column filter pushdown.
   - `gateway.py`: Requires `MASKING_SALT`, detects newly added unscanned DB columns (redacting them for non-Admins), executes read-only, sanitizes non-Admin errors, and logs to `AuditLogger`.
   - `leak_check.py`: Runs `SELECT *` on every table as `Support` and `Analyst` and counts raw sensitive leaks.
-- **`audit/`**: `logger.py` strips string/numeric literals from logged SQL and chains each JSONL entry to the previous one via SHA-256 (`prev_hash` → `entry_hash`), with `verify_chain()`.
-- **`app/`**: `cli.py`, `dashboard.py` (Query & Role Comparison, Try to Hack It, Tag Catalog + Policy Matrix, New Column Alarm, Leak Score, Audit Log + Chain Verify), and `api.py` (thin Starlette REST API).
+- **`audit/`**: `logger.py` strips string/numeric literals from logged SQL and chains each JSONL entry to the previous one via SHA-256 (`prev_hash` → `entry_hash`), with `verify_chain()` and `read_recent()`.
+- **`agents/`**: `orchestrator.py` runs 4 deterministic governance agents (`DiscoveryAgent`, `PolicyStewardAgent`, `RedTeamAgent`, `AuditWatcherAgent`) with zero external LLM/API calls.
+- **`frontend/`**: Primary React 18 + Vite + Tailwind banking console (`QueryView`, `HackView`, `CatalogView`, `AgentsView`, `ComplianceView`, Schema Explorer, CSV export, Break-Glass grant/revoke).
+- **`app/`**: `api.py` (Starlette REST API with OWASP security headers, per-IP rate limiting, payload bounds, JWT auth, and static `frontend/dist` hosting), `cli.py`, and legacy `dashboard.py` (Streamlit).
+- **Deployment (`Dockerfile`, `render.yaml`)**: Multi-stage Docker build shipping minified Vite assets (`sourcemap: false`) and Python `.pyc` bytecode-only runtime as non-root `appuser` for Render.
 
 ## Security Rules
 

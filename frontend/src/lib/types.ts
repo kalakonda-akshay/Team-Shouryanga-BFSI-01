@@ -45,6 +45,31 @@ export interface AuditVerify {
   reason: string
 }
 
+export interface AuditLogEntry {
+  ts?: string
+  user: string
+  role: string
+  dialect: string
+  status: string
+  original_query: string
+  tables: string[]
+  row_count: number
+  latency_ms: number
+  entry_hash?: string
+}
+
+export interface AgentReport {
+  agent: string
+  status: 'ok' | 'warning' | 'alert'
+  summary: string
+  findings: Record<string, unknown>
+}
+
+export interface AgentsRunResponse {
+  overall_status: 'ok' | 'warning' | 'alert'
+  agents: AgentReport[]
+}
+
 export interface BreakGlassRecord {
   user: string
   ticket_id: string

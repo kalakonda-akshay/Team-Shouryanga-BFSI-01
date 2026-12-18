@@ -24,6 +24,8 @@ export function CatalogView() {
   const [policyErr, setPolicyErr] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
+  const [rescanning, setRescanning] = useState(false)
+
   useEffect(() => {
     api.policy().then((r) => (r.ok ? setPolicy(r.data) : setPolicyErr(r.error)))
   }, [])
@@ -55,6 +57,12 @@ export function CatalogView() {
     setRefreshing(false)
   }
 
+  async function rescan() {
+    setRescanning(true)
+    await s.rescanCatalog()
+    setRescanning(false)
+  }
+
   if (s.catalogError && !s.catalog) return <ErrorPanel title="Catalog unavailable">{s.catalogError}</ErrorPanel>
   if (!s.catalog) return <div className="flex items-center gap-2 text-[13px] text-slate-500"><Spinner /> Loading catalog from GET /catalog?backend={s.backend}…</div>
 
@@ -83,7 +91,14 @@ export function CatalogView() {
             {s.catalog.catalog.tables ? Object.keys(s.catalog.catalog.tables).length : 0} tables · dialect <span className="font-mono">{s.catalog.catalog.dialect}</span>
             {s.catalog.catalog.scanned_at && <> · scanned <span className="font-mono tnum">{s.catalog.catalog.scanned_at.replace('T', ' ').slice(0, 19)} UTC</span></>}
           </>}
-          right={<button className="btn-ghost" onClick={refresh} disabled={refreshing}>{refreshing ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh</button>}
+          right={
+            <div className="flex items-center gap-2">
+              <button className="btn-ghost" onClick={refresh} disabled={refreshing || rescanning}>{refreshing ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh</button>
+              {s.hasToken && (
+                <button className="btn-dark" onClick={rescan} disabled={rescanning || refreshing}>{rescanning ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />} Rescan DB</button>
+              )}
+            </div>
+          }
         >
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5">
             <div className="relative min-w-[200px] flex-1">
@@ -152,9 +167,20 @@ export function CatalogView() {
                   </tr>
                 </thead>
                 <tbody>
-                  {TAGS.map((t) => (
+                  {TAGS.map((t) => {
+                    const regMap: Record<Tag, string> = {
+                      PII_HIGH: 'DPDP §8 · RBI KYC / Aadhaar Act',
+                      PII_MEDIUM: 'DPDP §4 Data Minimization',
+                      FINANCIAL_CONFIDENTIAL: 'RBI Cyber Framework · PCI-DSS',
+                      FREE_TEXT: 'DPDP §8(5) Unstructured Scrub',
+                      NONE: 'Non-sensitive operational field',
+                    }
+                    return (
                     <tr key={t}>
-                      <td className="border-b border-slate-100 px-3 py-2.5"><TagBadge tag={t} /></td>
+                      <td className="border-b border-slate-100 px-3 py-2.5">
+                        <TagBadge tag={t} />
+                        <div className="mt-1 text-[10px] text-slate-400">{regMap[t]}</div>
+                      </td>
                       {ROLES.map((r) => {
                         const rp = policy.roles[r]
                         const tp = rp?.tags?.[t]
@@ -171,7 +197,7 @@ export function CatalogView() {
                         )
                       })}
                     </tr>
-                  ))}
+                  )})}
                 </tbody>
               </table>
               <div className="border-t border-slate-100 px-3 py-2 text-[10.5px] leading-snug text-slate-500">

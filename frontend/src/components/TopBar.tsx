@@ -80,13 +80,17 @@ export function TopBar({ onMenu }: { onMenu?: () => void }) {
         <Group label="Source">
           <Database className="-mr-1 h-3.5 w-3.5 text-slate-500" />
           <div role="radiogroup" aria-label="Database backend" className="flex rounded border border-white/10 bg-navy-950/60 p-px">
-            {(['sqlite', 'postgres', 'mysql'] as Backend[]).map((b) => (
-              <button key={b} role="radio" aria-checked={s.backend === b} onClick={() => s.setBackend(b)}
-                title={b === 'mysql' ? 'MySQL adapter exists, but app/api.py currently only wires sqlite and postgres' : undefined}
-                className={`rounded-[2px] px-2.5 py-1 font-mono text-[11px] transition-colors ${s.backend === b ? 'bg-saffron-500 font-semibold text-navy-950' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
-                {b}
-              </button>
-            ))}
+            {(['sqlite', 'postgres', 'mysql'] as Backend[]).map((b) => {
+              const disabled = b === 'mysql'
+              return (
+                <button key={b} role="radio" aria-checked={s.backend === b} disabled={disabled}
+                  onClick={() => !disabled && s.setBackend(b)}
+                  title={disabled ? 'MySQL 8.0 adapter ready (requires live MySQL server + PyMySQL)' : undefined}
+                  className={`rounded-[2px] px-2.5 py-1 font-mono text-[11px] transition-colors ${disabled ? 'cursor-not-allowed text-slate-600 opacity-50' : s.backend === b ? 'bg-saffron-500 font-semibold text-navy-950' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
+                  {b}
+                </button>
+              )
+            })}
           </div>
         </Group>
         <Group label="Branch">
@@ -111,18 +115,28 @@ export function TopBar({ onMenu }: { onMenu?: () => void }) {
           <span>
             <b>{s.breakGlass.user}</b> elevated to <b>Admin</b> · ticket <span className="font-mono">{s.breakGlass.ticket_id}</span> · every query is audited
           </span>
-          <span className="ml-auto rounded-sm bg-amber-600 px-2 py-0.5 font-mono text-[11.5px] font-semibold text-white tnum">{fmtClock(s.breakGlassRemaining)} left</span>
+          <span className="ml-auto flex items-center gap-2">
+            <span className="rounded-sm bg-amber-600 px-2 py-0.5 font-mono text-[11.5px] font-semibold text-white tnum">{fmtClock(s.breakGlassRemaining)} left</span>
+            <button onClick={s.revokeBreakGlass} className="rounded-sm border border-amber-700/40 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100">
+              Revoke
+            </button>
+          </span>
         </div>
       )}
 
       {s.alarms.length > 0 && (
         <div role="alert" className="flex items-start gap-3 border-b border-red-300 bg-red-50 px-4 py-1.5 text-[12px] text-red-900 lg:px-5">
           <Siren className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <span className="font-semibold tracking-wide">NEW COLUMN ALARM</span> — {s.alarms.length} unscanned column{s.alarms.length > 1 ? 's' : ''} detected in the live database
             ({s.backend}). They are auto-redacted for non-Admin roles until the scanner is re-run:{' '}
             <span className="font-mono">{s.alarms.join(', ')}</span>
           </div>
+          {s.hasToken && (
+            <button onClick={() => s.rescanCatalog()} className="shrink-0 rounded-sm bg-red-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700">
+              Rescan Now
+            </button>
+          )}
         </div>
       )}
 

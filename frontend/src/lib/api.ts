@@ -1,5 +1,5 @@
 import type {
-  AuditVerify, Backend, BreakGlassRecord, CatalogResponse, LeakReport,
+  AgentsRunResponse, AuditLogEntry, AuditVerify, Backend, BreakGlassRecord, CatalogResponse, LeakReport,
   LoginResponse, Outcome, PolicyDoc, QueryResponse,
 } from './types'
 
@@ -41,9 +41,14 @@ export const api = {
     call<QueryResponse>('/query', { method: 'POST', token, body: { sql, backend, ...(branch ? { branch } : {}) } }),
   breakGlass: (token: string, body: { ticket_id: string; reason: string; ttl_minutes: number }) =>
     call<BreakGlassRecord>('/break-glass', { method: 'POST', token, body }),
+  breakGlassRevoke: (token: string) =>
+    call<{ revoked: boolean; user: string }>('/break-glass/revoke', { method: 'POST', token }),
   catalog: (backend: Backend) => call<CatalogResponse>(`/catalog?backend=${backend}`),
+  rescanCatalog: (token: string, backend: Backend) =>
+    call<{ tables_scanned: number; backend: Backend; unscanned_alarms: string[] }>(`/catalog/rescan?backend=${backend}`, { method: 'POST', token }),
   leakScore: (backend: Backend, limit: number) => call<LeakReport>(`/leak-score?backend=${backend}&limit=${limit}`),
   auditVerify: () => call<AuditVerify>('/audit/verify'),
-  /** Served by the Vite server from the real ../config/policy.yaml (the REST API does not expose it). */
-  policy: () => call<PolicyDoc>('/local/policy', { base: '' }),
+  auditLogs: (limit = 25) => call<{ entries: AuditLogEntry[] }>(`/audit/logs?limit=${limit}`),
+  agentsRun: (backend: Backend, limit = 10) => call<AgentsRunResponse>(`/agents/run?backend=${backend}&limit=${limit}`),
+  policy: () => call<PolicyDoc>('/policy'),
 }
