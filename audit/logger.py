@@ -21,6 +21,8 @@ def sanitize_sql_for_audit(sql: str | None) -> str | None:
     try:
         parsed = sqlglot.parse_one(sql)
         tree = parsed.copy()
+        # Strip every literal (e.g. WHERE CARD_NO = '4111...' or CONVERT_TO('salt', ...))
+        # so neither user-supplied PII probes nor MASKING_SALT ever reach disk.
         for lit in list(tree.find_all(exp.Literal)):
             if lit.is_string:
                 lit.replace(exp.Literal.string("?"))

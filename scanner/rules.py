@@ -211,6 +211,8 @@ def classify_column(
                 reason=f"{card_rate:.0%} of {len(str_samples)} samples pass Luhn card check",
             )
 
+        # Aadhaar-format numbers in synthetic packs often fail Verhoeff deliberately,
+        # so we match 12-digit / masked XXXX format and rely on header context to exclude rrn/ref_no.
         aadhaar_rate = _match_rate(str_samples, lambda s: bool(AADHAAR_RE.match(s)))
         if aadhaar_rate >= 0.7 and col_lower not in REFERENCE_HEADER_TOKENS:
             return DetectionResult(

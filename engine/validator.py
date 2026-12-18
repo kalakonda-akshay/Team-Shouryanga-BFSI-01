@@ -112,7 +112,9 @@ def validate_query(
                 f"Forbidden SQL construct: {type(node).__name__}."
             )
 
-    # Collect CTE names and reject any CTE shadowing a real table
+    # Collect CTE names and reject any CTE shadowing a real table:
+    # otherwise a query like `WITH cards AS (SELECT 1) SELECT * FROM cards`
+    # could trick the rewriter into skipping the real `cards` table.
     catalog_tables = {t.lower(): t for t in catalog.get("tables", {}).keys()}
     cte_names: set[str] = set()
     for cte in ast.find_all(exp.CTE):
@@ -125,7 +127,8 @@ def validate_query(
                 )
             cte_names.add(alias_lower)
 
-    # Validate functions against allow-list
+    # Validate functions against allow-list (skip boolean connectors like AND/OR/NOT,
+    # which sqlglot represents as Func subclasses).
     for func in ast.find_all(exp.Func):
         if isinstance(func, (exp.Connector, exp.Not)):
             continue

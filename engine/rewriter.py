@@ -372,6 +372,7 @@ def rewrite_query(
     row_filter: dict[str, str] | None = None,
 ) -> str:
     """Rewrite `ast` so every base table is replaced with a masked subquery."""
+    # Admin sees raw data unless a row-level branch filter is explicitly active.
     if policy.is_admin(role) and not row_filter:
         return ast.sql(dialect=dialect)
 
@@ -379,6 +380,7 @@ def rewrite_query(
     catalog_tables = {t.lower(): t for t in catalog.get("tables", {}).keys()}
     tree = ast.copy()
 
+    # Projection pruning: if the query has no SELECT *, only mask columns actually referenced.
     has_select_star = any(
         isinstance(expr, exp.Star)
         or (isinstance(expr, exp.Column) and isinstance(expr.this, exp.Star))

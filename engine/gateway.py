@@ -78,6 +78,7 @@ class MaskingGateway:
         self.catalog = catalog
         self.policy = policy
         self.audit_logger = audit_logger or AuditLogger()
+        # Fail fast at startup if MASKING_SALT is missing so we never hash with a weak default.
         get_masking_salt()
 
     def execute(
@@ -107,6 +108,8 @@ class MaskingGateway:
 
         try:
             validated = validate_query(sql, self.catalog, dialect=self.adapter.dialect)
+            # Detect any DB columns added after the last scan and inject them as tag=None
+            # so non-Admins get '[REDACTED]' immediately (New Column Alarm).
             eff_catalog = _effective_catalog(self.adapter, self.catalog, validated.tables)
             validate_aggregates(
                 validated.ast,
@@ -145,6 +148,7 @@ class MaskingGateway:
             columns, rows = self.adapter.execute_readonly(rewritten)
         except Exception as exc:
             latency = (time.perf_counter() - t0) * 1000
+            # Never expose raw database error messages (which may contain cell values) to non-Admins.
             safe_err = (
                 str(exc)
                 if self.policy.is_admin(role)
