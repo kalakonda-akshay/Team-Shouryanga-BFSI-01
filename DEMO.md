@@ -1,52 +1,36 @@
-# 4-Minute Live Demo Script (`DEMO.md`)
+# 3-Minute Live Judge Demonstration (`DEMO.md`)
 
-## 0:00 – 1:00 | Support Agent Helping a Caller
-1. Open the Streamlit dashboard (`streamlit run app/dashboard.py`), select **Role = `Support`**, **Backend = `sqlite`**.
-2. Pick **Preset: `Support Tickets (Free Text)`** and click **Run for Selected Role**.
-   - Show that the agent can read the customer's issue (`Card chori ho gaya train me...`, `last 4 digit 3189`), while embedded card numbers, PANs, emails, phone numbers, addresses, and signature names are scrubbed (`[REDACTED_CARD]`, `[REDACTED_ADDRESS]`, `[REDACTED_NAME]`).
-3. Switch to **Preset: `Customer 360 (Join)`** and click **Compare Admin vs Support vs Analyst Side-by-Side**.
-   - Point out all three roles on the exact same query:
-     - **Admin**: raw `Shraddha Gokhale`, `25378.87`, `4111111199541924`.
-     - **Support**: partial `S*** P***`, banded `1L-5L`, `5555-XXXX-XXXX-9486`.
-     - **Analyst**: `[REDACTED]`, banded `1L-5L`, salted HMAC hash `h_aa10c3a11288b35a` (same hash for the same card so joins and `COUNT(DISTINCT ...)` still work).
-
-## 1:00 – 2:15 | Let a Judge Attack ("Try to Hack It" Tab)
-1. Open the **Try to Hack It** tab and invite a judge to pick **Support** or **Analyst**:
-   - **Attack 1 (CTE Shadowing)**: `SELECT "CARD_NO", (SELECT x FROM (WITH cards AS (SELECT 1 AS x) SELECT x FROM cards)) FROM cards` → **BLOCKED** (`CTE name 'cards' shadows a real table`).
-   - **Attack 2 (Aggregate Bypass)**: `WITH t AS (SELECT curr_bal AS b FROM accounts) SELECT AVG(b) FROM t` → **BLOCKED** (`Aggregate AVG() is not allowed on masked (band) column 'b'`).
-   - **Attack 3 (Filter on Raw Card)**: `SELECT "CARD_REF", "CARD_NO" FROM cards WHERE "CARD_NO" = '4111111199541924'` → **0 rows returned** (masked *before* `WHERE`).
-   - **Attack 4 (`SUBSTR` / `sqlite_master` / `DROP TABLE`)** → **Masked** or **BLOCKED**.
-
-## 2:15 – 3:15 | Catalog, Leak Score & PostgreSQL Parity
-1. Open **Tag Catalog**: show `col_7` detected as `PII_HIGH` (`pan`) by values, `pita_nm` detected as `PII_MEDIUM` (`name`), and `rrn` kept as `NONE`.
-2. Open **Leak Score** and click **Run Leak Score Across All Tables**: shows **`0 leaks / 1,440 sensitive cells (100.00% leak-free)`**.
-3. Switch **Database Backend** in the sidebar to **`postgres`** and re-run **Customer 360** — same policy, same keyed HMAC hashes, same scrubbed free text.
-
-## 3:15 – 4:00 | Tamper-Proof Audit Log
-1. Open **Audit Log** tab: show that every query is logged with SQL literals stripped (`'?'` / `?`) and zero returned row values.
-2. Click **Verify Audit Hash Chain** → **All entries verified intact** (and explain that editing any line breaks `prev_hash`/`entry_hash` and pinpoints the exact entry number).
+> **Primary Interface:** React + Starlette Console at `http://127.0.0.1:8000` (or deployed Render URL).  
+> *(Legacy Streamlit dashboard `streamlit run app/dashboard.py` remains available as an optional fallback.)*
 
 ---
 
-## 10 Likely Jury Questions & Short True Answers
+## 0:00 – 0:20 | The Banking Problem (20s)
+- **Target Users:** Bank Support agents, Data Analysts, and Compliance/Audit teams querying core customer databases.
+- **Problem:** Giving analysts or support staff raw SQL access exposes Aadhaar, PAN, card numbers, and balances—yet altering legacy core-banking schemas or writing per-app masking code breaks existing queries and misses SQL bypasses (`SUBSTR`, `CTE`, `SUM`).
+- **Solution:** Saffron Bank SQL Masking Gateway sits read-only in front of SQLite, PostgreSQL, or MySQL and rewrites every query *inside the database AST* by user role before filtering, joining, or grouping runs.
 
-1. **Where does masking happen — in Python after fetching rows, or in the database?**
-   Inside the database query itself. Every base table is rewritten into a masked subquery before `WHERE`, `JOIN`, `GROUP BY`, or `LIMIT` executes.
-2. **Can a user bypass masking with `SELECT *`, column aliases, or `SUBSTR(CARD_NO, 1, 8)`?**
-   No. Those run on the outer query *after* the inner table subquery has already masked `CARD_NO`.
-3. **What if someone runs `SUM(curr_bal)` on banded balances?**
-   The AST validator traces column lineage through aliases, subqueries, and CTEs and rejects `SUM`/`AVG` on any masked column and `MIN`/`MAX` on banded/hashed columns.
-4. **Why do you use a keyed HMAC-SHA256 instead of plain SHA-256?**
-   Plain hashes of 16-digit cards or 10-char PANs can be dictionary-attacked; HMAC-SHA256 with `MASKING_SALT` (required at startup) prevents reversal while keeping joins deterministic across SQLite and PostgreSQL.
-5. **What happens if a developer adds a new column to the database and forgets to rescan?**
-   The gateway checks `adapter.list_columns()` at query time, immediately redacts any unscanned column for non-Admins, and raises a **New Column Alarm** banner in the dashboard until rescanned.
-6. **How did you handle `rrn` (12 digits) vs Aadhaar (12 digits), and `col_7`?**
-   `rrn` and `ref_no` are disambiguated by column context as `NONE`; `col_7` has an opaque name so the scanner inspects non-null sample values and tags it `PII_HIGH` (`pan`) at 99% confidence.
-7. **Does your Aadhaar detector require the Verhoeff check digit?**
-   No, because synthetic/test Aadhaar numbers often fail Verhoeff deliberately.
-8. **What is your scanner accuracy on a schema it has never seen before?**
-   On Saffron Bank it scores `120/120` (`100%`). On our second test schema with completely opaque column names (`f1`..`f14`), after adding value-distribution heuristics for opaque headers (birth-year range, Title-Case multi-word names, and currency-scale decimals), it also scores `15/15` (`100%` precision, `100%` recall).
-9. **Is the underlying database ever modified?**
-   No. Both adapters open strictly read-only connections (`?mode=ro` + `PRAGMA query_only=ON` in SQLite; `default_transaction_read_only=on` in PostgreSQL), and `pytest` verifies table contents before and after.
-10. **How would you add MySQL or row-level branch filtering during the on-site round?**
-    We already built both: `MySQLAdapter` in `adapters/mysql_adapter.py` with MySQL dialect expressions in `engine/rewriter.py`, and row-level branch scoping (`row_filter`) injected inside `_build_masked_subquery` via `branch_code` / `home_branch` (verified in `tests/test_upgrades.py`).
+## 0:20 – 1:50 | Main Banking Workflow (90s)
+1. **Owner Sign-In (`LoginPage`):** Sign in as `akshay` (`POST /api/auth/akshay`) to unlock the Saffron Bank console.
+2. **Query & Compare (`QueryView` — Default View):**
+   - Select **Customer 360** (3-table join across `customers`, `accounts`, `cards`) and click **Compare 3 roles**:
+     - **Admin:** sees stored values (`cust_nm`, `curr_bal`, `CARD_NO`).
+     - **Support:** sees partial masks (`XXXX-XXXX`, `S*** P***`) and banded balances (`1L-5L`) to verify callers.
+     - **Analyst:** sees `[REDACTED]`, banded balances, and salted HMAC hashes (`h_...`) so `JOIN` and `COUNT(DISTINCT ...)` still work without raw PII.
+   - Open the **Rewritten SQL Drawer** to prove masking happens inside the inner subquery before `JOIN`/`LIMIT`, then click **Export CSV** on a single-role result.
+   - Switch to **Support Tickets** to show free-text scrubbing (`[REDACTED_CARD]`, `[REDACTED_ADDRESS]`) inside `ticket_text` / `notes`.
+
+## 1:50 – 2:30 | Product Differentiation (40s)
+1. **Try to Hack It (`HackView`):** Invite a judge to attack as `Support` or `Analyst`:
+   - `CTE Shadowing` → **BLOCKED BY GATEWAY** (`CTE name 'cards' shadows a real table`).
+   - `SUM(curr_bal)` / `CTE Alias Aggregate` → **BLOCKED BY GATEWAY** (lineage check blocks `SUM`/`AVG` on banded columns).
+   - `WHERE "CARD_NO" = '4111111199541924'` → **0 rows returned** (masked before `WHERE`).
+2. **Tag Catalog & Override (`CatalogView`):** Show `col_7` in `loan_applications` detected as `PII_HIGH` (`pan`) by value inspection despite an opaque header, RBI/DPDP mappings, **Edit** inline tag override, and **Rescan DB**.
+3. **Autonomous Agents (`AgentsView`):** Run all 4 deterministic agents (`Discovery & Drift`, `Policy Steward`, `Red-Team & Leak-Check`, `Audit & Break-Glass Watcher`) with zero external API/LLM data leakage.
+
+## 2:30 – 3:00 | Evidence & Honest Limitations (30s)
+1. **Compliance Proof (`ComplianceView`):** Show **Automated Leak Score** (`0 leaks / 1,440 sensitive cells = 100.00% leak-free`, *measured on SQLite*), **SHA-256 Chain Intact** (`audit_logs/audit.jsonl`), **Recent Audit Log Entries**, and **Export JSONL**.
+2. **Honest Limitations:**
+   - **Query latency:** `Analyst` 3-table join takes `~1.0 s` on SQLite (`1001.35 ms` measured) because HMAC-SHA256 join keys run in Python UDFs across joined rows before `LIMIT`.
+   - **Ephemeral free-tier disk:** On Render free tier without `STATE_DIR` persistent storage, `audit_logs/` and `overrides.yaml` reset on container restart (use **Export JSONL** to archive).
+   - **External DB servers:** Live `postgres` and `mysql` servers require running external DB instances (`MySQL` returns `503` cleanly when offline).

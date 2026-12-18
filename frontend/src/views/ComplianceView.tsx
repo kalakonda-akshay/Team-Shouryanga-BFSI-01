@@ -56,8 +56,8 @@ export function ComplianceView() {
         subtitle={<>Runs <span className="font-mono">SELECT *</span> on every table as Support &amp; Analyst and compares against Admin</>}
         right={
           <div className="flex items-center gap-2">
-            <label className="label">Rows / table</label>
-            <input type="number" min={1} max={100} className="input !w-16 tnum" value={limit} onChange={(e) => setLimit(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />
+            <label htmlFor="leak-limit" className="label">Rows / table</label>
+            <input id="leak-limit" aria-label="Rows per table" type="number" min={1} max={100} className="input !w-16 tnum" value={limit} onChange={(e) => setLimit(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />
             <button className="btn-dark" onClick={runLeak} disabled={leakBusy}>{leakBusy ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />} Run</button>
           </div>
         }
@@ -84,20 +84,22 @@ export function ComplianceView() {
             <div className="max-h-[440px] overflow-auto">
               <table className="w-full border-separate border-spacing-0 text-left text-[12px]">
                 <thead>
-                  <tr className="text-[10.5px] uppercase tracking-wider text-slate-500">
-                    {['Table', 'Sensitive cols', 'Cells checked', 'Leaked', 'Status'].map((h, i) => (
-                      <th key={h} className={`sticky top-0 border-b border-slate-200 bg-slate-50 px-3 py-2 font-semibold ${i > 0 && i < 4 ? 'text-right' : ''}`}>{h}</th>
-                    ))}
+                  <tr className="text-[10px] uppercase tracking-wider text-slate-500 sm:text-[10.5px]">
+                    <th className="sticky top-0 border-b border-slate-200 bg-slate-50 px-2 py-2 font-semibold sm:px-3">Table</th>
+                    <th className="sticky top-0 hidden border-b border-slate-200 bg-slate-50 px-3 py-2 text-right font-semibold sm:table-cell">Sensitive cols</th>
+                    <th className="sticky top-0 border-b border-slate-200 bg-slate-50 px-2 py-2 text-right font-semibold sm:px-3">Cells</th>
+                    <th className="sticky top-0 border-b border-slate-200 bg-slate-50 px-2 py-2 text-right font-semibold sm:px-3">Leaked</th>
+                    <th className="sticky top-0 border-b border-slate-200 bg-slate-50 px-2 py-2 font-semibold sm:px-3">Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {leak.tables.map((t) => (
                     <tr key={t.table} className="hover:bg-slate-50/70">
-                      <td className="border-b border-slate-100 px-3 py-1.5 font-mono text-[11.5px] font-semibold text-slate-800">{t.table}</td>
-                      <td className="border-b border-slate-100 px-3 py-1.5 text-right font-mono tnum">{t.sensitive_cols}</td>
-                      <td className="border-b border-slate-100 px-3 py-1.5 text-right font-mono tnum">{t.cells_checked.toLocaleString()}</td>
-                      <td className={`border-b border-slate-100 px-3 py-1.5 text-right font-mono font-semibold tnum ${t.leaked_cells ? 'text-red-600' : 'text-emerald-600'}`}>{t.leaked_cells}</td>
-                      <td className="border-b border-slate-100 px-3 py-1.5">
+                      <td className="border-b border-slate-100 px-2 py-1.5 font-mono text-[11px] font-semibold text-slate-800 sm:px-3 sm:text-[11.5px]">{t.table}</td>
+                      <td className="hidden border-b border-slate-100 px-3 py-1.5 text-right font-mono tnum sm:table-cell">{t.sensitive_cols}</td>
+                      <td className="border-b border-slate-100 px-2 py-1.5 text-right font-mono tnum sm:px-3">{t.cells_checked.toLocaleString()}</td>
+                      <td className={`border-b border-slate-100 px-2 py-1.5 text-right font-mono font-semibold tnum sm:px-3 ${t.leaked_cells ? 'text-red-600' : 'text-emerald-600'}`}>{t.leaked_cells}</td>
+                      <td className="border-b border-slate-100 px-2 py-1.5 sm:px-3">
                         {t.cells_checked === 0
                           ? <span className="text-[11px] text-slate-400">no sensitive columns</span>
                           : t.leaked_cells === 0

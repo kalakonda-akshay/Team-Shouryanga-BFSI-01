@@ -123,13 +123,13 @@ export function CatalogView() {
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5">
             <div className="relative min-w-[200px] flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-              <input className="input !pl-8" placeholder="Search table, column, sub-type, reason…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input aria-label="Search catalog columns" className="input !pl-8" placeholder="Search table, column, sub-type, reason…" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
-            <select className="input !w-auto" value={table} onChange={(e) => setTable(e.target.value)}>
+            <select aria-label="Filter by table" className="input !w-auto" value={table} onChange={(e) => setTable(e.target.value)}>
               <option value="ALL">All tables</option>
               {tableNames.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
-            <select className="input !w-auto" value={tag} onChange={(e) => setTag(e.target.value as Tag | 'ALL')}>
+            <select aria-label="Filter by PII tag" className="input !w-auto" value={tag} onChange={(e) => setTag(e.target.value as Tag | 'ALL')}>
               <option value="ALL">All tags</option>
               {TAGS.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
@@ -138,10 +138,10 @@ export function CatalogView() {
           {editing && (
             <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50/90 px-4 py-2 text-[12px]">
               <span className="font-mono font-semibold text-amber-900">{editing.table}.{editing.column}</span>
-              <select className="input !w-auto" value={editing.tag} onChange={(e) => setEditing({ ...editing, tag: e.target.value as Tag })}>
+              <select aria-label="Override PII tag" className="input !w-auto" value={editing.tag} onChange={(e) => setEditing({ ...editing, tag: e.target.value as Tag })}>
                 {TAGS.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
-              <input className="input !w-36 font-mono" value={editing.sub_type} onChange={(e) => setEditing({ ...editing, sub_type: e.target.value })} placeholder="sub_type" />
+              <input aria-label="Override sub-type" className="input !w-36 font-mono" value={editing.sub_type} onChange={(e) => setEditing({ ...editing, sub_type: e.target.value })} placeholder="sub_type" />
               <button className="btn-primary !py-1 !text-[11px]" onClick={saveOverride} disabled={savingOverride}>
                 {savingOverride ? 'Saving…' : 'Save Override'}
               </button>
@@ -202,11 +202,11 @@ export function CatalogView() {
           {!policy && !policyErr && <div className="flex items-center gap-2 p-4 text-[12.5px] text-slate-500"><Spinner /> Loading policy…</div>}
           {policy && (
             <div className="overflow-x-auto">
-              <table className="w-full border-separate border-spacing-0 text-left text-[12px]">
+              <table className="w-full border-separate border-spacing-0 text-left text-[11px] sm:text-[12px]">
                 <thead>
                   <tr>
-                    <th className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Tag</th>
-                    {ROLES.map((r) => <th key={r} className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">{r}</th>)}
+                    <th className="border-b border-slate-200 bg-slate-50 px-2 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 sm:px-3 sm:text-[10.5px]">Tag</th>
+                    {ROLES.map((r) => <th key={r} className="border-b border-slate-200 bg-slate-50 px-2 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 sm:px-3 sm:text-[10.5px]">{r}</th>)}
                   </tr>
                 </thead>
                 <tbody>
@@ -220,16 +220,16 @@ export function CatalogView() {
                     }
                     return (
                     <tr key={t}>
-                      <td className="border-b border-slate-100 px-3 py-2.5">
+                      <td className="border-b border-slate-100 px-2 py-2 sm:px-3 sm:py-2.5">
                         <TagBadge tag={t} />
-                        <div className="mt-1 text-[10px] text-slate-400">{regMap[t]}</div>
+                        <div className="mt-1 hidden text-[10px] text-slate-400 sm:block">{regMap[t]}</div>
                       </td>
                       {ROLES.map((r) => {
                         const rp = policy.roles[r]
                         const tp = rp?.tags?.[t]
                         const action = tp?.default ?? rp?.default ?? 'redact'
                         return (
-                          <td key={r} className="border-b border-slate-100 px-3 py-2.5 align-top">
+                          <td key={r} className="border-b border-slate-100 px-2 py-2 align-top sm:px-3 sm:py-2.5">
                             <ActionBadge action={action} />
                             {tp?.sub_types && Object.entries(tp.sub_types).map(([st, a]) => (
                               <div key={st} className="mt-1 flex items-center gap-1 text-[10.5px] text-slate-500">

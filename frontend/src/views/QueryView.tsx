@@ -194,6 +194,15 @@ export function QueryView() {
         </div>
       </section>
 
+      {!single && !compare && !busy && (
+        <EmptyState
+          icon={<Columns3 className="h-6 w-6" />}
+          title="Ready to inspect role-based masking"
+        >
+          Click <b>Compare 3 roles</b> to run the same SQL as Admin, Support and Analyst side-by-side, or click <b>Run</b> to execute as your active role.
+        </EmptyState>
+      )}
+
       {busy === 'compare' && (
         <div className="grid grid-cols-1 gap-3 2xl:grid-cols-3" aria-busy>
           {ROLES.map((r) => (

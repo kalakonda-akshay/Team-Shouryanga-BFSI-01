@@ -52,8 +52,10 @@ export function AgentsView() {
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <label className="label">Sample / table</label>
+          <label htmlFor="agent-sample-limit" className="label">Sample / table</label>
           <input
+            id="agent-sample-limit"
+            aria-label="Sample rows per table"
             type="number"
             min={1}
             max={100}
