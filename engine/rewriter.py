@@ -37,6 +37,46 @@ def _band_numeric_sql(col_sql: str, sub_type: str) -> str:
     )
 
 
+def _sqlite_partial_sql(col_sql: str, sub_type: str) -> str | None:
+    """Return native SQLite C-level SQL expression for common partial masks, or None to use UDF."""
+    txt = f"TRIM(CAST({col_sql} AS TEXT))"
+    digits = f"REPLACE(REPLACE({txt}, '-', ''), ' ', '')"
+    if sub_type == "card":
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL WHEN LENGTH({txt}) = 0 THEN '' "
+            f"WHEN LENGTH({digits}) >= 8 THEN SUBSTR({digits}, 1, 4) || '-XXXX-XXXX-' || SUBSTR({digits}, -4) "
+            f"ELSE 'XXXX' END"
+        )
+    if sub_type in {"aadhaar", "account_no"}:
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL WHEN LENGTH({txt}) = 0 THEN '' "
+            f"WHEN LENGTH({digits}) > 4 THEN REPLACE(HEX(ZEROBLOB(LENGTH({digits}) - 4)), '00', 'X') || SUBSTR({digits}, -4) "
+            f"ELSE REPLACE(HEX(ZEROBLOB(LENGTH({digits}))), '00', 'X') END"
+        )
+    if sub_type == "pan":
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL WHEN LENGTH({txt}) = 0 THEN '' "
+            f"WHEN LENGTH({txt}) = 10 THEN 'XXXXXX' || SUBSTR({txt}, -4) ELSE 'XXXXXX' END"
+        )
+    if sub_type == "ssn":
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL WHEN LENGTH({txt}) = 0 THEN '' "
+            f"WHEN LENGTH({digits}) >= 4 THEN 'XXX-XX-' || SUBSTR({digits}, -4) ELSE 'XXX-XX-XXXX' END"
+        )
+    if sub_type in {"email", "upi"}:
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL WHEN LENGTH({txt}) = 0 THEN '' "
+            f"WHEN INSTR({txt}, '@') > 0 THEN (CASE WHEN INSTR({txt}, '@') > 1 THEN SUBSTR({txt}, 1, 1) ELSE '*' END) "
+            f"|| '***@' || SUBSTR({txt}, INSTR({txt}, '@') + 1) ELSE '***' END"
+        )
+    if sub_type == "address":
+        return (
+            f"CASE WHEN {col_sql} IS NULL THEN NULL WHEN LENGTH({txt}) = 0 THEN '' "
+            f"WHEN LENGTH({txt}) > 8 THEN '***' || SUBSTR({txt}, -6) ELSE '***' END"
+        )
+    return None
+
+
 def _postgres_partial_sql(col_sql: str, sub_type: str) -> str:
     txt = f"CAST({col_sql} AS TEXT)"
     digits = f"REGEXP_REPLACE({txt}, '[^0-9]', '', 'g')"
@@ -173,7 +213,8 @@ def _mask_column_sql(
     if dialect == "sqlite":
         safe_sub = _escape_sql_literal(sub_type)
         if action == "partial":
-            return f"mask_partial({q_col}, '{safe_sub}') AS {q_col}"
+            native = _sqlite_partial_sql(q_col, sub_type)
+            return f"{native} AS {q_col}" if native else f"mask_partial({q_col}, '{safe_sub}') AS {q_col}"
         if action == "hash":
             return f"mask_hash({q_col}) AS {q_col}"
         if action == "band":
