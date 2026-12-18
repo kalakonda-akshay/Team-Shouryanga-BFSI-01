@@ -38,7 +38,7 @@ export default function App() {
   }
 
   return (
-    <SessionProvider>
+    <SessionProvider ownerToken={ownerToken}>
       <ToastProvider>
         <div className="flex h-full">
           <Sidebar view={view} onChange={setView} open={nav} onClose={() => setNav(false)} />

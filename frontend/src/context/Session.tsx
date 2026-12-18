@@ -46,7 +46,7 @@ export function useSession(): SessionValue {
   return v
 }
 
-export function SessionProvider({ children }: { children: ReactNode }) {
+export function SessionProvider({ children, ownerToken = null }: { children: ReactNode; ownerToken?: string | null }) {
   const [username, setUsername] = useState<string>(DEMO_USERS[0])
   const [backend, setBackend] = useState<Backend>('sqlite')
   const [branch, setBranch] = useState('')
@@ -81,7 +81,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!u) { setLoginState('error'); setLoginError('Enter a username.'); return }
     setLoginState('loading')
     setLoginError(null)
-    api.login(u, debouncedBranch || undefined).then((r) => {
+    api.login(u, debouncedBranch || undefined, ownerToken).then((r) => {
       if (cancelled) return
       if (r.ok) {
         tokenRef.current = r.data.access_token
@@ -95,7 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
     })
     return () => { cancelled = true }
-  }, [username, debouncedBranch])
+  }, [username, debouncedBranch, ownerToken])
 
   // Gateway health.
   useEffect(() => {
@@ -144,17 +144,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   )
 
   const loginAs = useCallback(
-    (u: string) => api.login(u, debouncedBranch || undefined),
-    [debouncedBranch],
+    (u: string) => api.login(u, debouncedBranch || undefined, ownerToken),
+    [debouncedBranch, ownerToken],
   )
 
   const queryAs = useCallback(
     async (u: string, sql: string): Promise<Outcome<QueryResponse>> => {
-      const l = await api.login(u, debouncedBranch || undefined)
+      const l = await api.login(u, debouncedBranch || undefined, ownerToken)
       if (!l.ok) return { ok: false, status: l.status, error: `Login as ${u} failed: ${l.error}` }
       return api.query(l.data.access_token, sql, backend, debouncedBranch || undefined)
     },
-    [backend, debouncedBranch],
+    [backend, debouncedBranch, ownerToken],
   )
 
   const grantBreakGlass = useCallback(

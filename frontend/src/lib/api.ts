@@ -44,8 +44,8 @@ export const api = {
     }),
   akshayVerify: (token: string) =>
     call<{ authenticated: boolean; username: string; role: string }>('/auth/akshay/verify', { token }),
-  login: (username: string, branch?: string) =>
-    call<LoginResponse>('/auth/login', { method: 'POST', body: { username, branch: branch || null } }),
+  login: (username: string, branch?: string, ownerToken?: string | null) =>
+    call<LoginResponse>('/auth/login', { method: 'POST', token: ownerToken, body: { username, branch: branch || null } }),
   query: (token: string, sql: string, backend: Backend, branch?: string) =>
     call<QueryResponse>('/query', { method: 'POST', token, body: { sql, backend, ...(branch ? { branch } : {}) } }),
   breakGlass: (token: string, body: { ticket_id: string; reason: string; ttl_minutes: number }) =>

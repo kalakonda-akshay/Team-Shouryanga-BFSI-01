@@ -315,8 +315,22 @@ def test_api_mysql_fallback_and_catalog_override(
     monkeypatch.setattr(api_mod, "CATALOG_PATH", tmp_cat)
     monkeypatch.setattr(api_mod, "OVERRIDES_PATH", tmp_ovr)
 
+    from policy.auth import issue_jwt
+
+    # Passwordless Admin persona login must fail with 401
+    unauth_admin = asyncio.run(login_endpoint(_FakeRequest({"username": "admin_anita"})))
+    assert unauth_admin.status_code == 401
+
+    owner_tok = issue_jwt(username="akshay", role="Owner")
     tok = json.loads(
-        asyncio.run(login_endpoint(_FakeRequest({"username": "admin_anita"}))).body
+        asyncio.run(
+            login_endpoint(
+                _FakeRequest(
+                    {"username": "admin_anita"},
+                    headers={"Authorization": f"Bearer {owner_tok}"},
+                )
+            )
+        ).body
     )["access_token"]
     auth = {"Authorization": f"Bearer {tok}"}
 

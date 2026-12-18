@@ -133,6 +133,13 @@ async def login_endpoint(request: Request) -> JSONResponse:
     if username not in users:
         return JSONResponse({"error": "Unknown user."}, status_code=401)
     role = users[username]["role"]
+    if role == "Admin":
+        claims, err = _authenticate_bearer(request)
+        if err is not None or claims is None or claims.get("role") != "Owner":
+            return JSONResponse(
+                {"error": "Admin persona requires Owner (akshay) Bearer JWT."},
+                status_code=401,
+            )
     token = issue_jwt(username=username, role=role, allowed_branch=branch)
     return JSONResponse({"access_token": token, "token_type": "bearer", "role": role})
 
