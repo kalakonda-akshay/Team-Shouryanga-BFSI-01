@@ -90,7 +90,25 @@ def _get_adapter(backend: str):
             "postgresql://postgres:postgres@127.0.0.1:5432/saffron_bank",
         )
         return PostgresAdapter(dsn)
+    if backend == "mysql":
+        from adapters.mysql_adapter import MySQLAdapter
+
+        return MySQLAdapter(
+            host=os.environ.get("MYSQL_HOST", "127.0.0.1"),
+            port=int(os.environ.get("MYSQL_PORT", "53306")),
+            user=os.environ.get("MYSQL_USER", "saffron"),
+            password=os.environ.get("MYSQL_PASSWORD", "saffron_local_only"),
+            database=os.environ.get("MYSQL_DATABASE", "saffron_bank"),
+        )
     raise ValueError(f"Unsupported backend: {backend}")
+
+
+def _safe_get_adapter(backend: str):
+    """Open a database adapter or return a clean 503 JSONResponse if unavailable."""
+    try:
+        return _get_adapter(backend), None
+    except Exception as exc:
+        return None, JSONResponse({"error": f"{backend} backend unavailable: {exc}"}, status_code=503)
 
 
 def _audit_logger() -> AuditLogger:
@@ -257,7 +275,9 @@ async def query_endpoint(request: Request) -> JSONResponse:
     role = BreakGlassStore().effective_role(user, role)
     row_filter = {"branch": branch} if branch else None
 
-    adapter = _get_adapter(backend)
+    adapter, err_resp = _safe_get_adapter(backend)
+    if err_resp is not None or adapter is None:
+        return err_resp  # type: ignore[return-value]
     try:
         gw = MaskingGateway(
             adapter=adapter,
@@ -293,7 +313,9 @@ async def catalog_endpoint(request: Request) -> JSONResponse:
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     cat = load_catalog(CATALOG_PATH)
-    adapter = _get_adapter(backend)
+    adapter, err_resp = _safe_get_adapter(backend)
+    if err_resp is not None or adapter is None:
+        return err_resp  # type: ignore[return-value]
     try:
         alarms = [f"{t}.{c}" for t, c in find_unscanned_columns(adapter, cat)]
     finally:
@@ -366,7 +388,9 @@ async def catalog_rescan_endpoint(request: Request) -> JSONResponse:
         _validate_backend(backend)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
-    adapter = _get_adapter(backend)
+    adapter, err_resp = _safe_get_adapter(backend)
+    if err_resp is not None or adapter is None:
+        return err_resp  # type: ignore[return-value]
     try:
         cat = scan_database(adapter, sample_limit=100, overrides_path=OVERRIDES_PATH)
         write_catalog(cat, CATALOG_PATH)
@@ -387,6 +411,62 @@ async def catalog_rescan_endpoint(request: Request) -> JSONResponse:
     return JSONResponse({"tables_scanned": len(cat.get("tables", {})), "backend": backend, "unscanned_alarms": alarms})
 
 
+_ALLOWED_TAGS = frozenset({"PII_HIGH", "PII_MEDIUM", "FINANCIAL_CONFIDENTIAL", "FREE_TEXT", "NONE"})
+
+
+async def catalog_override_endpoint(request: Request) -> JSONResponse:
+    """Persist a manual PII tag override to overrides.yaml and catalog.yaml (Bearer JWT required)."""
+    claims, err = _authenticate_bearer(request)
+    if err is not None or claims is None:
+        return err  # type: ignore[return-value]
+    try:
+        body = await _parse_json_dict(request)
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON request body."}, status_code=400)
+
+    table = str(body.get("table", "")).strip()
+    column = str(body.get("column", "")).strip()
+    tag = str(body.get("tag", "")).strip()
+    sub_type = str(body.get("sub_type", "manual_override")).strip() or "manual_override"
+    reason = str(body.get("reason", "Manual governance override")).strip() or "Manual governance override"
+    if not table or not column or tag not in _ALLOWED_TAGS:
+        return JSONResponse({"error": "Valid table, column, and tag are required."}, status_code=400)
+    if len(sub_type) > 64 or len(reason) > 256:
+        return JSONResponse({"error": "sub_type or reason exceeds maximum length."}, status_code=400)
+
+    cat = load_catalog(CATALOG_PATH)
+    cols = cat.get("tables", {}).get(table, {}).get("columns", {})
+    if column not in cols:
+        return JSONResponse({"error": f"Unknown column {table}.{column}."}, status_code=404)
+
+    overrides_doc: dict[str, Any] = {}
+    if OVERRIDES_PATH.exists():
+        overrides_doc = yaml.safe_load(OVERRIDES_PATH.read_text(encoding="utf-8")) or {}
+    overrides_doc.setdefault("overrides", {}).setdefault(table, {})[column] = {
+        "tag": tag,
+        "sub_type": sub_type,
+        "reason": reason,
+    }
+    OVERRIDES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    OVERRIDES_PATH.write_text(yaml.safe_dump(overrides_doc, sort_keys=False), encoding="utf-8")
+
+    cols[column].update({"tag": tag, "sub_type": sub_type, "confidence": 1.0, "reason": reason, "overridden": True})
+    write_catalog(cat, CATALOG_PATH)
+
+    _audit_logger().log(
+        user=str(claims["sub"]),
+        role=str(claims["role"]),
+        dialect="policy",
+        status="allowed",
+        original_query=f"CATALOG_OVERRIDE {table}.{column}->{tag}",
+        rewritten_query=None,
+        tables=[table],
+        row_count=1,
+        latency_ms=0.0,
+    )
+    return JSONResponse({"updated": True, "table": table, "column": column, "tag": tag, "sub_type": sub_type})
+
+
 async def leak_score_endpoint(request: Request) -> JSONResponse:
     """Run automated leak-score check across all catalog tables (Bearer JWT required)."""
     _claims, err = _authenticate_bearer(request)
@@ -400,7 +480,9 @@ async def leak_score_endpoint(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
     if not (1 <= limit <= 100):
         return JSONResponse({"error": "limit must be between 1 and 100."}, status_code=400)
-    adapter = _get_adapter(backend)
+    adapter, err_resp = _safe_get_adapter(backend)
+    if err_resp is not None or adapter is None:
+        return err_resp  # type: ignore[return-value]
     try:
         report = compute_leak_score(
             adapter,
@@ -427,7 +509,9 @@ async def agents_run_endpoint(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
     if not (1 <= limit <= 100):
         return JSONResponse({"error": "limit must be between 1 and 100."}, status_code=400)
-    adapter = _get_adapter(backend)
+    adapter, err_resp = _safe_get_adapter(backend)
+    if err_resp is not None or adapter is None:
+        return err_resp  # type: ignore[return-value]
     try:
         res = AgentOrchestrator(
             adapter,
@@ -552,6 +636,7 @@ _API_ROUTES = [
     Route("/query", query_endpoint, methods=["POST"]),
     Route("/catalog", catalog_endpoint, methods=["GET"]),
     Route("/catalog/rescan", catalog_rescan_endpoint, methods=["POST"]),
+    Route("/catalog/override", catalog_override_endpoint, methods=["POST"]),
     Route("/audit/verify", audit_verify_endpoint, methods=["GET"]),
     Route("/audit/logs", audit_logs_endpoint, methods=["GET"]),
     Route("/leak-score", leak_score_endpoint, methods=["GET"]),

@@ -5,7 +5,9 @@ import type {
 
 /** Defaults to the Vite dev proxy (/api -> http://127.0.0.1:8000). Override with VITE_API_BASE. */
 export const API_BASE: string = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api'
-export const API_DISPLAY = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://127.0.0.1:8000'
+export const API_DISPLAY =
+  (import.meta.env.VITE_API_BASE as string | undefined) ||
+  (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000')
 
 async function call<T>(
   path: string,
@@ -54,6 +56,8 @@ export const api = {
     call<CatalogResponse>(`/catalog?backend=${backend}`, { token }),
   rescanCatalog: (token: string, backend: Backend) =>
     call<{ tables_scanned: number; backend: Backend; unscanned_alarms: string[] }>(`/catalog/rescan?backend=${backend}`, { method: 'POST', token }),
+  overrideCatalog: (token: string, body: { table: string; column: string; tag: string; sub_type: string; reason: string }) =>
+    call<{ updated: boolean; table: string; column: string; tag: string; sub_type: string }>('/catalog/override', { method: 'POST', token, body }),
   leakScore: (backend: Backend, limit: number, token?: string | null) =>
     call<LeakReport>(`/leak-score?backend=${backend}&limit=${limit}`, { token }),
   auditVerify: (token?: string | null) => call<AuditVerify>('/audit/verify', { token }),

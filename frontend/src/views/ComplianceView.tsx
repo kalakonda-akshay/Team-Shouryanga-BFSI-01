@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { BadgeCheck, Link2, RefreshCw, ShieldCheck, ShieldX } from 'lucide-react'
+import { BadgeCheck, Download, Link2, RefreshCw, ShieldCheck, ShieldX } from 'lucide-react'
 import { useSession } from '../context/Session'
 import { api } from '../lib/api'
 import type { AuditLogEntry, AuditVerify, LeakReport } from '../lib/types'
@@ -157,7 +157,27 @@ export function ComplianceView() {
     <Card
       title="Recent Audit Log Entries"
       subtitle="Newest 25 sanitized events from audit_logs/audit.jsonl (literals stripped, zero raw PII)"
-      right={<button className="btn-ghost" onClick={loadLogs} disabled={logsBusy}>{logsBusy ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh</button>}
+      right={
+        <div className="flex items-center gap-2">
+          {logs.length > 0 && (
+            <button
+              className="btn-ghost"
+              onClick={() => {
+                const blob = new Blob([logs.map((l) => JSON.stringify(l)).join('\n') + '\n'], { type: 'application/x-ndjson' })
+                const url = URL.createObjectURL(blob)
+                const a = document.createElement('a')
+                a.href = url
+                a.download = 'saffron_audit_logs.jsonl'
+                a.click()
+                URL.revokeObjectURL(url)
+              }}
+            >
+              <Download className="h-3.5 w-3.5" /> Export JSONL
+            </button>
+          )}
+          <button className="btn-ghost" onClick={loadLogs} disabled={logsBusy}>{logsBusy ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh</button>
+        </div>
+      }
     >
       <div className="max-h-[320px] overflow-auto">
         <table className="w-full border-separate border-spacing-0 text-left text-[12px]">

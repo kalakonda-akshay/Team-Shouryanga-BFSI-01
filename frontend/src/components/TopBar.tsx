@@ -80,17 +80,14 @@ export function TopBar({ onMenu }: { onMenu?: () => void }) {
         <Group label="Source">
           <Database className="-mr-1 h-3.5 w-3.5 text-slate-500" />
           <div role="radiogroup" aria-label="Database backend" className="flex rounded border border-white/10 bg-navy-950/60 p-px">
-            {(['sqlite', 'postgres', 'mysql'] as Backend[]).map((b) => {
-              const disabled = b === 'mysql'
-              return (
-                <button key={b} role="radio" aria-checked={s.backend === b} disabled={disabled}
-                  onClick={() => !disabled && s.setBackend(b)}
-                  title={disabled ? 'MySQL 8.0 adapter ready (requires live MySQL server + PyMySQL)' : undefined}
-                  className={`rounded-[2px] px-2.5 py-1 font-mono text-[11px] transition-colors ${disabled ? 'cursor-not-allowed text-slate-600 opacity-50' : s.backend === b ? 'bg-saffron-500 font-semibold text-navy-950' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
-                  {b}
-                </button>
-              )
-            })}
+            {(['sqlite', 'postgres', 'mysql'] as Backend[]).map((b) => (
+              <button key={b} role="radio" aria-checked={s.backend === b}
+                onClick={() => s.setBackend(b)}
+                title={b === 'mysql' ? 'MySQL 8.0 read-only adapter' : b === 'postgres' ? 'PostgreSQL read-only adapter' : 'SQLite read-only adapter'}
+                className={`rounded-[2px] px-2.5 py-1 font-mono text-[11px] transition-colors ${s.backend === b ? 'bg-saffron-500 font-semibold text-navy-950' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
+                {b}
+              </button>
+            ))}
           </div>
         </Group>
         <Group label="Branch">

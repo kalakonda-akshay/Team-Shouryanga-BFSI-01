@@ -25,6 +25,8 @@ export function CatalogView() {
   const [refreshing, setRefreshing] = useState(false)
 
   const [rescanning, setRescanning] = useState(false)
+  const [editing, setEditing] = useState<{ table: string; column: string; tag: Tag; sub_type: string } | null>(null)
+  const [savingOverride, setSavingOverride] = useState(false)
 
   useEffect(() => {
     if (!s.token) return
@@ -62,6 +64,23 @@ export function CatalogView() {
     setRescanning(true)
     await s.rescanCatalog()
     setRescanning(false)
+  }
+
+  async function saveOverride() {
+    if (!editing || !s.token) return
+    setSavingOverride(true)
+    const r = await api.overrideCatalog(s.token, {
+      table: editing.table,
+      column: editing.column,
+      tag: editing.tag,
+      sub_type: editing.sub_type,
+      reason: 'Manual override from Catalog UI',
+    })
+    setSavingOverride(false)
+    if (r.ok) {
+      setEditing(null)
+      await s.refreshCatalog()
+    }
   }
 
   if (s.catalogError && !s.catalog) return <ErrorPanel title="Catalog unavailable">{s.catalogError}</ErrorPanel>
@@ -116,11 +135,24 @@ export function CatalogView() {
             </select>
             <span className="text-[11.5px] text-slate-500 tnum">{filtered.length} / {rows.length}</span>
           </div>
+          {editing && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50/90 px-4 py-2 text-[12px]">
+              <span className="font-mono font-semibold text-amber-900">{editing.table}.{editing.column}</span>
+              <select className="input !w-auto" value={editing.tag} onChange={(e) => setEditing({ ...editing, tag: e.target.value as Tag })}>
+                {TAGS.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+              <input className="input !w-36 font-mono" value={editing.sub_type} onChange={(e) => setEditing({ ...editing, sub_type: e.target.value })} placeholder="sub_type" />
+              <button className="btn-primary !py-1 !text-[11px]" onClick={saveOverride} disabled={savingOverride}>
+                {savingOverride ? 'Saving…' : 'Save Override'}
+              </button>
+              <button className="btn-ghost !py-1 !text-[11px]" onClick={() => setEditing(null)}>Cancel</button>
+            </div>
+          )}
           <div className="max-h-[640px] overflow-auto">
             <table className="w-full border-separate border-spacing-0 text-left text-[12px]">
               <thead>
                 <tr className="text-[10.5px] uppercase tracking-wider text-slate-500">
-                  {['Table', 'Column', 'Type', 'Tag', 'Sub-type', 'Confidence', 'Reason'].map((h) => (
+                  {['Table', 'Column', 'Type', 'Tag', 'Sub-type', 'Confidence', 'Reason', ''].map((h) => (
                     <th key={h} className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 px-3 py-2 font-semibold">{h}</th>
                   ))}
                 </tr>
@@ -145,7 +177,17 @@ export function CatalogView() {
                           <span className="font-mono text-[11px] text-slate-600 tnum">{pct}%</span>
                         </div>
                       </td>
-                      <td className="max-w-[360px] border-b border-slate-100 px-3 py-1.5 text-[11.5px] text-slate-500"><span className="line-clamp-2" title={r.reason}>{r.reason}</span></td>
+                      <td className="max-w-[320px] border-b border-slate-100 px-3 py-1.5 text-[11.5px] text-slate-500"><span className="line-clamp-2" title={r.reason}>{r.reason}</span></td>
+                      <td className="border-b border-slate-100 px-2 py-1.5 text-right">
+                        {s.hasToken && (
+                          <button
+                            onClick={() => setEditing({ table: r.table, column: r.column, tag: r.tag, sub_type: r.sub_type })}
+                            className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-slate-600 hover:border-saffron-500 hover:text-slate-900"
+                          >
+                            Edit
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   )
                 })}

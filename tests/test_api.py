@@ -300,3 +300,48 @@ def test_api_akshay_owner_login(
         )
     )
     assert forbid.status_code == 403
+
+
+def test_api_mysql_fallback_and_catalog_override(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import shutil
+    import app.api as api_mod
+
+    monkeypatch.setenv("AUDIT_LOG_PATH", str(tmp_path / "ov_audit.jsonl"))
+    tmp_cat = tmp_path / "catalog.yaml"
+    tmp_ovr = tmp_path / "overrides.yaml"
+    shutil.copy("config/catalog.yaml", tmp_cat)
+    monkeypatch.setattr(api_mod, "CATALOG_PATH", tmp_cat)
+    monkeypatch.setattr(api_mod, "OVERRIDES_PATH", tmp_ovr)
+
+    tok = json.loads(
+        asyncio.run(login_endpoint(_FakeRequest({"username": "admin_anita"}))).body
+    )["access_token"]
+    auth = {"Authorization": f"Bearer {tok}"}
+
+    # Unreachable MySQL server returns clean 503 instead of 500
+    mysql_resp = asyncio.run(
+        api_mod.catalog_endpoint(_FakeRequest(query_params={"backend": "mysql"}, headers=auth))
+    )
+    assert mysql_resp.status_code == 503
+    assert "mysql backend unavailable" in json.loads(mysql_resp.body)["error"]
+
+    # Manual tag override updates overrides.yaml and catalog.yaml
+    ov_resp = asyncio.run(
+        api_mod.catalog_override_endpoint(
+            _FakeRequest(
+                {
+                    "table": "customers",
+                    "column": "city",
+                    "tag": "PII_MEDIUM",
+                    "sub_type": "city_custom",
+                    "reason": "Test override",
+                },
+                headers=auth,
+            )
+        )
+    )
+    assert ov_resp.status_code == 200
+    assert json.loads(ov_resp.body)["updated"] is True
+    assert tmp_ovr.exists()
