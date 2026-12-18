@@ -177,7 +177,12 @@ def _mask_column_sql(
         if action == "hash":
             return f"mask_hash({q_col}) AS {q_col}"
         if action == "band":
-            return f"mask_band({q_col}, '{safe_sub}') AS {q_col}"
+            if sub_type == "dob":
+                return (
+                    f"CASE WHEN {q_col} IS NULL THEN NULL "
+                    f"ELSE SUBSTR(CAST({q_col} AS TEXT), 1, 3) || '0s' END AS {q_col}"
+                )
+            return f"{_band_numeric_sql(q_col, sub_type)} AS {q_col}"
         if action == "scrub":
             return f"mask_scrub({q_col}) AS {q_col}"
     elif dialect == "postgres":

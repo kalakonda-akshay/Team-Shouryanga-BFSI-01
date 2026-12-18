@@ -38,8 +38,9 @@ load_dotenv()
 
 DEFAULT_SQLITE_PATH = "B1_Smart_Data_Masking_PII (1)/B1_Smart_Data_Masking_PII/sql/sqlite/saffron_bank.db"
 FALLBACK_SQLITE_PATH = "demo_data/saffron_bank.db"
-CATALOG_PATH = Path("config/catalog.yaml")
-OVERRIDES_PATH = Path("config/overrides.yaml")
+_STATE_DIR = Path(os.environ.get("STATE_DIR", "")).expanduser() if os.environ.get("STATE_DIR") else None
+CATALOG_PATH = Path(os.environ.get("CATALOG_PATH", str(_STATE_DIR / "catalog.yaml") if _STATE_DIR else "config/catalog.yaml"))
+OVERRIDES_PATH = Path(os.environ.get("OVERRIDES_PATH", str(_STATE_DIR / "overrides.yaml") if _STATE_DIR else "config/overrides.yaml"))
 POLICY_PATH = Path("config/policy.yaml")
 FRONTEND_DIST_DIR = Path("frontend/dist")
 
@@ -112,7 +113,13 @@ def _safe_get_adapter(backend: str):
 
 
 def _audit_logger() -> AuditLogger:
-    return AuditLogger(os.environ.get("AUDIT_LOG_PATH", "audit_logs/audit.jsonl"))
+    default_audit = str(_STATE_DIR / "audit.jsonl") if _STATE_DIR else "audit_logs/audit.jsonl"
+    return AuditLogger(os.environ.get("AUDIT_LOG_PATH", default_audit))
+
+
+def _break_glass_store() -> BreakGlassStore:
+    default_bg = str(_STATE_DIR / "break_glass.json") if _STATE_DIR else "audit_logs/break_glass.json"
+    return BreakGlassStore(os.environ.get("BREAK_GLASS_PATH", default_bg))
 
 
 async def health(_request: Request) -> JSONResponse:
@@ -230,7 +237,7 @@ async def break_glass_endpoint(request: Request) -> JSONResponse:
     if len(ticket_id) > 64 or len(reason) > 500:
         return JSONResponse({"error": "ticket_id or reason exceeds maximum length."}, status_code=400)
     try:
-        rec = BreakGlassStore().grant(user=user, ticket_id=ticket_id, reason=reason, ttl_minutes=ttl)
+        rec = _break_glass_store().grant(user=user, ticket_id=ticket_id, reason=reason, ttl_minutes=ttl)
         _audit_logger().log(
             user=user,
             role="BreakGlass->Admin",
@@ -279,7 +286,7 @@ async def query_endpoint(request: Request) -> JSONResponse:
     user = str(claims["sub"])
     role = str(claims["role"])
 
-    role = BreakGlassStore().effective_role(user, role)
+    role = _break_glass_store().effective_role(user, role)
     row_filter = {"branch": branch} if branch else None
 
     adapter, err_resp = _safe_get_adapter(backend)
@@ -370,7 +377,7 @@ async def break_glass_revoke_endpoint(request: Request) -> JSONResponse:
     if err is not None or claims is None:
         return err  # type: ignore[return-value]
     user = str(claims["sub"])
-    BreakGlassStore().revoke(user)
+    _break_glass_store().revoke(user)
     _audit_logger().log(
         user=user,
         role="BreakGlass->Revoked",
