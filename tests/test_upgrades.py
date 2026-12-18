@@ -73,7 +73,10 @@ def test_api_login_and_jwt_query_with_break_glass(
 ) -> None:
     monkeypatch.setenv("AUDIT_LOG_PATH", str(tmp_path / "audit.jsonl"))
 
-    login_resp = asyncio.run(login_endpoint(_FakeReq({"username": "support_ravi"})))
+    from policy.auth import issue_jwt
+
+    owner_headers = {"Authorization": f"Bearer {issue_jwt(username='akshay', role='Owner')}"}
+    login_resp = asyncio.run(login_endpoint(_FakeReq({"username": "support_ravi"}, headers=owner_headers)))
     assert login_resp.status_code == 200
     token = json.loads(login_resp.body)["access_token"]
 

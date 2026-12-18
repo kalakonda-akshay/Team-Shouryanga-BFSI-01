@@ -48,10 +48,14 @@ export const api = {
     call<LoginResponse>('/auth/login', { method: 'POST', token: ownerToken, body: { username, branch: branch || null } }),
   query: (token: string, sql: string, backend: Backend, branch?: string) =>
     call<QueryResponse>('/query', { method: 'POST', token, body: { sql, backend, ...(branch ? { branch } : {}) } }),
-  breakGlass: (token: string, body: { ticket_id: string; reason: string; ttl_minutes: number }) =>
+  breakGlass: (token: string, body: { ticket_id: string; reason: string; ttl_minutes: number; target_user?: string }) =>
     call<BreakGlassRecord>('/break-glass', { method: 'POST', token, body }),
-  breakGlassRevoke: (token: string) =>
-    call<{ revoked: boolean; user: string }>('/break-glass/revoke', { method: 'POST', token }),
+  breakGlassRevoke: (token: string, targetUser?: string) =>
+    call<{ revoked: boolean; user: string }>('/break-glass/revoke', {
+      method: 'POST',
+      token,
+      body: targetUser ? { target_user: targetUser } : undefined,
+    }),
   catalog: (backend: Backend, token?: string | null) =>
     call<CatalogResponse>(`/catalog?backend=${backend}`, { token }),
   rescanCatalog: (token: string, backend: Backend) =>

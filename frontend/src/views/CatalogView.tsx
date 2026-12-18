@@ -31,13 +31,14 @@ export function CatalogView() {
   const [savingPolicy, setSavingPolicy] = useState<string | null>(null)
 
   async function changePolicyAction(roleName: string, tagName: Tag, action: string) {
-    if (!s.token) return
+    const authTok = s.ownerToken ?? s.token
+    if (!authTok) return
     const key = `${roleName}.${tagName}`
     setSavingPolicy(key)
-    const r = await api.updatePolicy(s.token, { role: roleName, tag: tagName, action })
+    const r = await api.updatePolicy(authTok, { role: roleName, tag: tagName, action })
     setSavingPolicy(null)
     if (r.ok) {
-      const p = await api.policy(s.token)
+      const p = await api.policy(authTok)
       if (p.ok) setPolicy(p.data)
     }
   }
@@ -81,9 +82,10 @@ export function CatalogView() {
   }
 
   async function saveOverride() {
-    if (!editing || !s.token) return
+    const authTok = s.ownerToken ?? s.token
+    if (!editing || !authTok) return
     setSavingOverride(true)
-    const r = await api.overrideCatalog(s.token, {
+    const r = await api.overrideCatalog(authTok, {
       table: editing.table,
       column: editing.column,
       tag: editing.tag,

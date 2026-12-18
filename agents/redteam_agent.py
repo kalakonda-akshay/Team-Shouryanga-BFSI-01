@@ -52,6 +52,14 @@ class RedTeamAgent(BaseAgent):
             except QueryValidationError:
                 blocked_probes.append(label)
 
+        # Verify pre-filter masking stops raw-value WHERE probing (must return 0 rows)
+        where_probe_sql = "SELECT \"CARD_REF\", \"CARD_NO\" FROM cards WHERE \"CARD_NO\" = '4111111199541924' LIMIT 5"
+        where_res = gw.execute(where_probe_sql, user="redteam_agent", role="Support")
+        if where_res.row_count == 0:
+            blocked_probes.append("where_raw_card_0rows")
+        else:
+            failed_probes.append("where_raw_card_0rows")
+
         leak_report = compute_leak_score(
             self.adapter,
             self.catalog,

@@ -25,7 +25,8 @@ class Policy:
             return role_cfg.get("default", "redact")
         tags_cfg = role_cfg.get("tags", {})
         if tag not in tags_cfg:
-            return role_cfg.get("default", "redact")
+            # Unknown classification tag fails closed to 'redact' for non-Admins
+            return "show" if self.is_admin(role) else "redact"
         tag_cfg = tags_cfg[tag]
         if isinstance(tag_cfg, str):
             return tag_cfg

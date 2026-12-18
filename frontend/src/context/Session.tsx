@@ -17,6 +17,7 @@ interface SessionValue {
   /** Role actually applied by the gateway (Admin while a break-glass grant is active). */
   effectiveRole: Role | null
   token: string | null
+  ownerToken: string | null
   hasToken: boolean
   loginState: LoginState
   loginError: string | null
@@ -165,25 +166,28 @@ export function SessionProvider({ children, ownerToken = null }: { children: Rea
 
   const grantBreakGlass = useCallback(
     async (b: { ticket_id: string; reason: string; ttl_minutes: number }) => {
-      if (!tokenRef.current) return { ok: false as const, status: 401, error: 'No active JWT.' }
-      const r = await api.breakGlass(tokenRef.current, b)
+      const authTok = ownerToken ?? tokenRef.current
+      if (!authTok) return { ok: false as const, status: 401, error: 'No active Owner/Admin JWT.' }
+      const r = await api.breakGlass(authTok, { ...b, target_user: username.trim() })
       if (r.ok) { setNow(Date.now()); setBreakGlass(r.data) }
       return r
     },
-    [],
+    [ownerToken, username],
   )
 
   const revokeBreakGlass = useCallback(async () => {
-    if (tokenRef.current) await api.breakGlassRevoke(tokenRef.current)
+    const authTok = ownerToken ?? tokenRef.current
+    if (authTok) await api.breakGlassRevoke(authTok, username.trim())
     setBreakGlass(null)
-  }, [])
+  }, [ownerToken, username])
 
   const rescanCatalog = useCallback(async () => {
-    if (!tokenRef.current) return { ok: false as const, status: 401, error: 'No active JWT.' }
-    const r = await api.rescanCatalog(tokenRef.current, backend)
+    const authTok = ownerToken ?? tokenRef.current
+    if (!authTok) return { ok: false as const, status: 401, error: 'No active Owner/Admin JWT.' }
+    const r = await api.rescanCatalog(authTok, backend)
     if (r.ok) await refreshCatalog()
     return r
-  }, [backend, refreshCatalog])
+  }, [ownerToken, backend, refreshCatalog])
 
   // Agent Watchdog: optional 30s background poll when enabled.
   useEffect(() => {
@@ -202,7 +206,7 @@ export function SessionProvider({ children, ownerToken = null }: { children: Rea
   const value = useMemo<SessionValue>(
     () => ({
       username, setUsername, backend, setBackend, branch, setBranch,
-      role, effectiveRole, token, hasToken, loginState, loginError, health,
+      role, effectiveRole, token, ownerToken, hasToken, loginState, loginError, health,
       breakGlass: bgActive ? breakGlass : null,
       breakGlassRemaining: bgActive ? breakGlassRemaining : 0,
       grantBreakGlass, revokeBreakGlass, endBreakGlassLocal: () => setBreakGlass(null),
@@ -210,7 +214,7 @@ export function SessionProvider({ children, ownerToken = null }: { children: Rea
       catalog, catalogError, alarms: catalog?.unscanned_alarms ?? [], refreshCatalog, rescanCatalog,
       agentStatus, setAgentStatus, watchdogOn, setWatchdogOn,
     }),
-    [username, backend, branch, role, effectiveRole, token, hasToken, loginState, loginError, health, breakGlass, bgActive,
+    [username, backend, branch, role, effectiveRole, token, ownerToken, hasToken, loginState, loginError, health, breakGlass, bgActive,
       breakGlassRemaining, grantBreakGlass, revokeBreakGlass, runQuery, loginAs, queryAs, catalog, catalogError, refreshCatalog, rescanCatalog,
       agentStatus, watchdogOn],
   )

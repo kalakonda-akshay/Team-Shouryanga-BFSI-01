@@ -49,11 +49,15 @@ def test_api_health_and_query_masking_and_rejection(
     )
     assert unauth.status_code == 401
 
+    from policy.auth import issue_jwt
+
+    owner_headers = {"Authorization": f"Bearer {issue_jwt(username='akshay', role='Owner')}"}
+
     sup_tok = json.loads(
-        asyncio.run(login_endpoint(_FakeReq_or := _FakeRequest({"username": "support_ravi"}))).body
+        asyncio.run(login_endpoint(_FakeRequest({"username": "support_ravi"}, headers=owner_headers))).body
     )["access_token"]
     ana_tok = json.loads(
-        asyncio.run(login_endpoint(_FakeRequest({"username": "analyst_kavya"}))).body
+        asyncio.run(login_endpoint(_FakeRequest({"username": "analyst_kavya"}, headers=owner_headers))).body
     )["access_token"]
 
     # Support gets masked card
@@ -116,7 +120,7 @@ def test_api_health_and_query_masking_and_rejection(
         break_glass_endpoint(
             _FakeRequest(
                 {"ticket_id": "INC-1", "reason": "test", "ttl_minutes": 999},
-                headers={"Authorization": f"Bearer {sup_tok}"},
+                headers=owner_headers,
             )
         )
     )
@@ -192,8 +196,11 @@ def test_api_new_governance_endpoints(
     monkeypatch.setenv("AUDIT_LOG_PATH", str(tmp_path / "gov_audit.jsonl"))
     monkeypatch.setattr(api_mod, "CATALOG_PATH", tmp_path / "catalog.yaml")
 
+    from policy.auth import issue_jwt
+
+    owner_headers = {"Authorization": f"Bearer {issue_jwt(username='akshay', role='Owner')}"}
     tok = json.loads(
-        asyncio.run(login_endpoint(_FakeRequest({"username": "support_ravi"}))).body
+        asyncio.run(login_endpoint(_FakeRequest({"username": "support_ravi"}, headers=owner_headers))).body
     )["access_token"]
     auth_headers = {"Authorization": f"Bearer {tok}"}
 
@@ -208,24 +215,26 @@ def test_api_new_governance_endpoints(
     assert pol_resp.status_code == 200
     assert "roles" in json.loads(pol_resp.body)
 
-    # Break-glass grant -> revoke lifecycle
+    # Break-glass grant -> revoke lifecycle (Owner-authorized)
     grant_resp = asyncio.run(
         break_glass_endpoint(
             _FakeRequest(
-                {"ticket_id": "INC-99", "reason": "Judge demo", "ttl_minutes": 10},
-                headers=auth_headers,
+                {"ticket_id": "INC-99", "reason": "Judge demo", "ttl_minutes": 10, "target_user": "support_ravi"},
+                headers=owner_headers,
             )
         )
     )
     assert grant_resp.status_code == 200
-    revoke_resp = asyncio.run(api_mod.break_glass_revoke_endpoint(_FakeRequest(headers=auth_headers)))
+    revoke_resp = asyncio.run(
+        api_mod.break_glass_revoke_endpoint(_FakeRequest({"target_user": "support_ravi"}, headers=owner_headers))
+    )
     assert revoke_resp.status_code == 200
     assert json.loads(revoke_resp.body)["revoked"] is True
 
-    # Catalog rescan writes catalog to temp path cleanly
+    # Catalog rescan writes catalog to temp path cleanly (Owner-authorized)
     rescan_resp = asyncio.run(
         api_mod.catalog_rescan_endpoint(
-            _FakeRequest(query_params={"backend": "sqlite"}, headers=auth_headers)
+            _FakeRequest(query_params={"backend": "sqlite"}, headers=owner_headers)
         )
     )
     assert rescan_resp.status_code == 200
@@ -291,8 +300,9 @@ def test_api_akshay_owner_login(
     assert json.loads(ver.body)["username"] == "akshay"
 
     # Other users' JWTs are forbidden on /auth/akshay/verify (403)
+    owner_headers = {"Authorization": f"Bearer {tok}"}
     other_tok = json.loads(
-        asyncio.run(login_endpoint(_FakeRequest({"username": "support_ravi"}))).body
+        asyncio.run(login_endpoint(_FakeRequest({"username": "support_ravi"}, headers=owner_headers))).body
     )["access_token"]
     forbid = asyncio.run(
         api_mod.akshay_verify_endpoint(
@@ -403,3 +413,48 @@ def test_api_policy_update(
     assert json.loads(ok.body)["action"] == "redact"
     pol_after = json.loads(asyncio.run(api_mod.local_policy_endpoint(_FakeRequest(headers=auth))).body)
     assert pol_after["roles"]["Support"]["tags"]["PII_MEDIUM"]["default"] == "redact"
+
+
+def test_api_rbac_privilege_escalation_and_branch_isolation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import app.api as api_mod
+    from policy.auth import issue_jwt
+
+    monkeypatch.setenv("AUDIT_LOG_PATH", str(tmp_path / "rbac_audit.jsonl"))
+    monkeypatch.setenv("AKSHAY_PASSWORD", "test_pw_123")
+
+    # Unauthenticated persona switch must fail with 401 when Owner login is enabled
+    assert asyncio.run(login_endpoint(_FakeRequest({"username": "support_ravi"}))).status_code == 401
+
+    sup_headers = {"Authorization": f"Bearer {issue_jwt(username='support_ravi', role='Support')}"}
+
+    # Low-privilege roles cannot escalate via break-glass, policy update, catalog override, or rescan
+    assert asyncio.run(
+        break_glass_endpoint(_FakeRequest({"ticket_id": "INC-1", "reason": "self", "ttl_minutes": 10}, headers=sup_headers))
+    ).status_code == 403
+    assert asyncio.run(
+        api_mod.policy_update_endpoint(_FakeRequest({"role": "Support", "tag": "PII_HIGH", "action": "show"}, headers=sup_headers))
+    ).status_code == 403
+    assert asyncio.run(
+        api_mod.catalog_override_endpoint(_FakeRequest({"table": "customers", "column": "city", "tag": "NONE"}, headers=sup_headers))
+    ).status_code == 403
+    assert asyncio.run(
+        api_mod.catalog_rescan_endpoint(_FakeRequest(query_params={"backend": "sqlite"}, headers=sup_headers))
+    ).status_code == 403
+
+    # Branch-level isolation scopes related tables (cards, transactions) via EXISTS
+    owner_headers = {"Authorization": f"Bearer {issue_jwt(username='akshay', role='Owner')}"}
+    scoped_tok = json.loads(
+        asyncio.run(login_endpoint(_FakeRequest({"username": "support_ravi", "branch": "BR001"}, headers=owner_headers))).body
+    )["access_token"]
+    cards_resp = asyncio.run(
+        query_endpoint(
+            _FakeRequest(
+                {"sql": 'SELECT "CARD_REF", "CARD_NO" FROM cards LIMIT 10'},
+                headers={"Authorization": f"Bearer {scoped_tok}"},
+            )
+        )
+    )
+    assert cards_resp.status_code == 200
+    assert "EXISTS" in json.loads(cards_resp.body)["rewritten_sql"]

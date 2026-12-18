@@ -73,11 +73,11 @@ export function countLeaks(
         const raws = adminByCol.get(key)
         if (!raws) continue
         let hit = raws.has(s)
-        if (!hit) for (const raw of raws) if (raw.length >= 6 && s.includes(raw)) { hit = true; break }
+        if (!hit) for (const raw of raws) if (raw.length >= 4 && s.includes(raw)) { hit = true; break }
         if (hit) leaked++
-      } else if (s.length >= 6) {
+      } else if (s.length >= 4) {
         checked++
-        for (const raw of allRaw) if (raw.length >= 6 && raw.includes(s)) { leaked++; break }
+        for (const raw of allRaw) if (raw.length >= 4 && raw.includes(s)) { leaked++; break }
       }
     }
   })

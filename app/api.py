@@ -24,7 +24,7 @@ from starlette.staticfiles import StaticFiles
 
 from adapters.sqlite_adapter import SQLiteAdapter
 from agents.orchestrator import AgentOrchestrator
-from audit.logger import AuditLogger
+from audit.logger import AuditLogger, sanitize_sql_for_audit
 from engine.gateway import MaskingGateway, find_unscanned_columns
 from engine.leak_check import compute_leak_score
 from engine.validator import QueryValidationError
@@ -70,7 +70,11 @@ def _validate_branch(branch: Any) -> str | None:
 
 
 async def _parse_json_dict(request: Request) -> dict[str, Any]:
-    """Parse JSON request body safely, ensuring it is a JSON object."""
+    """Parse JSON request body safely, enforcing size limit even without Content-Length."""
+    if hasattr(request, "body"):
+        raw = await request.body()
+        if len(raw) > MAX_JSON_BODY_BYTES:
+            raise ValueError("Request payload too large.")
     body = await request.json()
     if not isinstance(body, dict):
         raise ValueError("Request body must be a JSON object.")
@@ -140,11 +144,11 @@ async def login_endpoint(request: Request) -> JSONResponse:
     if username not in users:
         return JSONResponse({"error": "Unknown user."}, status_code=401)
     role = users[username]["role"]
-    if role == "Admin":
+    if role == "Admin" or os.environ.get("AKSHAY_PASSWORD", "").strip():
         claims, err = _authenticate_bearer(request)
-        if err is not None or claims is None or claims.get("role") != "Owner":
+        if err is not None or claims is None or claims.get("role") not in {"Owner", "Admin"}:
             return JSONResponse(
-                {"error": "Admin persona requires Owner (akshay) Bearer JWT."},
+                {"error": "Persona switching requires Owner (akshay) Bearer JWT."},
                 status_code=401,
             )
     token = issue_jwt(username=username, role=role, allowed_branch=branch)
@@ -211,21 +215,16 @@ async def akshay_verify_endpoint(request: Request) -> JSONResponse:
 
 
 async def break_glass_endpoint(request: Request) -> JSONResponse:
-    """Grant time-bound temporary Admin elevation with ticket_id and reason (JWT required)."""
-    headers_lower = {k.lower(): v for k, v in getattr(request, "headers", {}).items()}
-    auth_header = headers_lower.get("authorization", "")
-    if not auth_header.lower().startswith("bearer "):
-        return JSONResponse({"error": "Authentication required (Bearer JWT)."}, status_code=401)
-    try:
-        claims = verify_jwt(auth_header.split(" ", 1)[1].strip())
-    except AuthError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=401)
+    """Grant time-bound temporary Admin elevation with ticket_id and reason (Owner/Admin JWT required)."""
+    claims, err = _require_privileged(request)
+    if err is not None or claims is None:
+        return err  # type: ignore[return-value]
 
     try:
         body = await _parse_json_dict(request)
     except Exception:
         return JSONResponse({"error": "Invalid JSON request body."}, status_code=400)
-    user = str(claims["sub"])
+    user = str(body.get("target_user") or claims["sub"]).strip()
     ticket_id = str(body.get("ticket_id", "")).strip()
     reason = str(body.get("reason", "")).strip()
     try:
@@ -307,7 +306,7 @@ async def query_endpoint(request: Request) -> JSONResponse:
                 "row_count": res.row_count,
                 "latency_ms": res.latency_ms,
                 "tables": res.tables,
-                "rewritten_sql": res.rewritten_sql,
+                "rewritten_sql": sanitize_sql_for_audit(res.rewritten_sql),
             }
         )
     except QueryValidationError as exc:
@@ -371,12 +370,28 @@ def _authenticate_bearer(request: Request) -> tuple[dict[str, Any] | None, JSONR
         return None, JSONResponse({"error": str(exc)}, status_code=401)
 
 
+def _require_privileged(request: Request) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    """Require a valid Bearer JWT with Owner or Admin role."""
+    claims, err = _authenticate_bearer(request)
+    if err is not None or claims is None:
+        return None, err
+    if claims.get("role") not in {"Owner", "Admin"}:
+        return None, JSONResponse({"error": "Forbidden: Owner or Admin role required."}, status_code=403)
+    return claims, None
+
+
 async def break_glass_revoke_endpoint(request: Request) -> JSONResponse:
-    """Revoke any active Break-Glass temporary Admin elevation for the authenticated user."""
+    """Revoke any active Break-Glass temporary Admin elevation."""
     claims, err = _authenticate_bearer(request)
     if err is not None or claims is None:
         return err  # type: ignore[return-value]
     user = str(claims["sub"])
+    try:
+        body = await _parse_json_dict(request)
+        if body.get("target_user") and claims.get("role") in {"Owner", "Admin"}:
+            user = str(body["target_user"]).strip()
+    except Exception:
+        pass
     _break_glass_store().revoke(user)
     _audit_logger().log(
         user=user,
@@ -393,8 +408,8 @@ async def break_glass_revoke_endpoint(request: Request) -> JSONResponse:
 
 
 async def catalog_rescan_endpoint(request: Request) -> JSONResponse:
-    """Rescan the selected backend and update config/catalog.yaml (requires Bearer JWT)."""
-    claims, err = _authenticate_bearer(request)
+    """Rescan the selected backend and update config/catalog.yaml (Owner/Admin JWT required)."""
+    claims, err = _require_privileged(request)
     if err is not None or claims is None:
         return err  # type: ignore[return-value]
     backend = request.query_params.get("backend", "sqlite")
@@ -429,8 +444,8 @@ _ALLOWED_TAGS = frozenset({"PII_HIGH", "PII_MEDIUM", "FINANCIAL_CONFIDENTIAL", "
 
 
 async def catalog_override_endpoint(request: Request) -> JSONResponse:
-    """Persist a manual PII tag override to overrides.yaml and catalog.yaml (Bearer JWT required)."""
-    claims, err = _authenticate_bearer(request)
+    """Persist a manual PII tag override to overrides.yaml and catalog.yaml (Owner/Admin JWT required)."""
+    claims, err = _require_privileged(request)
     if err is not None or claims is None:
         return err  # type: ignore[return-value]
     try:
@@ -562,7 +577,16 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
 class _RateLimitAndBodySizeMiddleware(BaseHTTPMiddleware):
     """Per-IP sliding-window rate limiter and request body size guard."""
 
-    _SENSITIVE_PREFIXES = ("/auth/login", "/auth/akshay", "/break-glass", "/agents/run", "/leak-score")
+    _SENSITIVE_PREFIXES = (
+        "/auth/login",
+        "/auth/akshay",
+        "/break-glass",
+        "/agents/run",
+        "/leak-score",
+        "/policy/update",
+        "/catalog/override",
+        "/catalog/rescan",
+    )
     _API_PREFIXES = (
         "/api",
         "/auth/",
@@ -572,6 +596,7 @@ class _RateLimitAndBodySizeMiddleware(BaseHTTPMiddleware):
         "/audit/",
         "/leak-score",
         "/agents/",
+        "/policy",
         "/local/",
     )
 
@@ -603,6 +628,8 @@ class _RateLimitAndBodySizeMiddleware(BaseHTTPMiddleware):
             limit = self._sensitive_limit if is_sensitive else self._general_limit
             key = (client_ip, bucket_name)
             now = time.monotonic()
+            if len(self._hits) > 2048 and key not in self._hits:
+                self._hits.pop(next(iter(self._hits)), None)
             q = self._hits[key]
             cutoff = now - self._window
             while q and q[0] < cutoff:
@@ -634,8 +661,8 @@ _ALLOWED_POLICY_ROLES = frozenset({"Admin", "Support", "Analyst"})
 
 
 async def policy_update_endpoint(request: Request) -> JSONResponse:
-    """Update a Role x Tag default masking action in policy.yaml (Bearer JWT required)."""
-    claims, err = _authenticate_bearer(request)
+    """Update a Role x Tag default masking action in policy.yaml (Owner/Admin JWT required)."""
+    claims, err = _require_privileged(request)
     if err is not None or claims is None:
         return err  # type: ignore[return-value]
     try:

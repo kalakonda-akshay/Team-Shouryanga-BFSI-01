@@ -395,16 +395,36 @@ def _row_scope_clauses(
     clauses: list[str] = []
     # Map logical scope key 'branch' to branch_code or home_branch
     for scope_key, scope_val in row_filter.items():
+        safe_val = _escape_sql_literal(scope_val)
         candidates = (
             ["branch_code", "home_branch"]
             if scope_key == "branch"
             else [scope_key]
         )
+        matched = False
         for cand in candidates:
             if cand.lower() in cols_lower:
                 q_col = _quote_ident(cols_lower[cand.lower()], dialect)
-                clauses.append(f"{q_col} = '{_escape_sql_literal(scope_val)}'")
+                clauses.append(f"{q_col} = '{safe_val}'")
+                matched = True
                 break
+        if not matched and scope_key == "branch":
+            q_tbl = _quote_ident(table_name, dialect)
+            if "customer_id" in cols_lower:
+                q_fk = _quote_ident(cols_lower["customer_id"], dialect)
+                clauses.append(
+                    f"EXISTS (SELECT 1 FROM {_quote_ident('customers', dialect)} _b_c "
+                    f"WHERE _b_c.{_quote_ident('customer_id', dialect)} = {q_tbl}.{q_fk} "
+                    f"AND _b_c.{_quote_ident('home_branch', dialect)} = '{safe_val}')"
+                )
+            elif "account_no" in cols_lower or "linked_acct" in cols_lower:
+                acct_col = cols_lower.get("account_no") or cols_lower["linked_acct"]
+                q_fk = _quote_ident(acct_col, dialect)
+                clauses.append(
+                    f"EXISTS (SELECT 1 FROM {_quote_ident('accounts', dialect)} _b_a "
+                    f"WHERE _b_a.{_quote_ident('account_no', dialect)} = {q_tbl}.{q_fk} "
+                    f"AND _b_a.{_quote_ident('branch_code', dialect)} = '{safe_val}')"
+                )
     return clauses
 
 

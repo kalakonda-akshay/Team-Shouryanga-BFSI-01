@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from adapters.base import DatabaseAdapter
 from audit.logger import AuditLogger
 from engine.gateway import MaskingGateway
 from policy.policy_loader import Policy
+
+_FREE_TEXT_SENSITIVE_RE = re.compile(
+    r"(?:\b\d{12,19}\b|\b[A-Z]{5}\d{4}[A-Z]\b|\b\d{3}-\d{2}-\d{4}\b|\b[6-9]\d{9}\b|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})"
+)
 
 
 def _is_raw_leak(raw_val: Any, masked_val: Any, tag: str) -> bool:
@@ -19,10 +24,16 @@ def _is_raw_leak(raw_val: Any, masked_val: Any, tag: str) -> bool:
     if not raw_s or len(raw_s) < 3:
         return False
     if tag == "FREE_TEXT":
-        # Free text may keep non-sensitive prose, so only flag exact equality when raw_s is long
-        # or if it contains unmasked sensitive tokens that were not redacted
+        # Check whether any sensitive token present in raw free text survived unredacted
+        tokens = _FREE_TEXT_SENSITIVE_RE.findall(raw_s)
+        if tokens:
+            return any(tok in masked_s for tok in tokens)
         return raw_s == masked_s and len(raw_s) > 25 and "@" in raw_s
-    return raw_s == masked_s or (len(raw_s) >= 6 and raw_s in masked_s)
+    if raw_s == masked_s:
+        return True
+    if len(raw_s) >= 4 and raw_s in masked_s:
+        return True
+    return False
 
 
 def compute_leak_score(

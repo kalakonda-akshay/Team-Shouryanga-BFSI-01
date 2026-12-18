@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,6 +64,8 @@ def _compute_entry_hash(payload: dict[str, Any]) -> str:
 class AuditLogger:
     """Appends hash-chained audit entries to a JSONL file and verifies integrity."""
 
+    _WRITE_LOCK = threading.Lock()
+
     def __init__(self, log_path: str | Path = "audit_logs/audit.jsonl") -> None:
         self.log_path = Path(log_path)
 
@@ -93,31 +96,33 @@ class AuditLogger:
         error: str | None = None,
     ) -> AuditEntry:
         """Write a hash-chained audit entry to disk without any row values or secrets."""
-        prev_hash = self._last_hash()
-        base_entry = AuditEntry(
-            timestamp=datetime.now(timezone.utc).isoformat(),
-            user=user,
-            role=role,
-            dialect=dialect,
-            status=status,
-            original_query=sanitize_sql_for_audit(original_query) or "",
-            rewritten_query=sanitize_sql_for_audit(rewritten_query),
-            tables=sorted(set(tables)),
-            row_count=row_count,
-            latency_ms=round(latency_ms, 2),
-            error=error,
-            prev_hash=prev_hash,
-            entry_hash="",
-        )
-        payload = asdict(base_entry)
-        entry_hash = _compute_entry_hash(payload)
-        payload["entry_hash"] = entry_hash
-        entry = AuditEntry(**payload)
+        with self._WRITE_LOCK:
+            prev_hash = self._last_hash()
+            base_entry = AuditEntry(
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                user=user,
+                role=role,
+                dialect=dialect,
+                status=status,
+                original_query=sanitize_sql_for_audit(original_query) or "",
+                rewritten_query=sanitize_sql_for_audit(rewritten_query),
+                tables=sorted(set(tables)),
+                row_count=row_count,
+                latency_ms=round(latency_ms, 2),
+                error=error,
+                prev_hash=prev_hash,
+                entry_hash="",
+            )
+            payload = asdict(base_entry)
+            entry_hash = _compute_entry_hash(payload)
+            payload["entry_hash"] = entry_hash
+            entry = AuditEntry(**payload)
 
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.log_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
-        return entry
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.log_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
+                fh.flush()
+            return entry
 
     def verify_chain(self) -> dict[str, Any]:
         """Verify every audit entry's hash chain and report the exact break point if tampered."""
