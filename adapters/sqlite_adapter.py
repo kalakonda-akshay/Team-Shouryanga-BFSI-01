@@ -23,6 +23,8 @@ class SQLiteAdapter(DatabaseAdapter):
         uri = f"file:{path.as_posix()}?mode=ro"
         self._conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
         self._conn.execute("PRAGMA query_only = ON;")
+        self._conn.execute("PRAGMA temp_store = MEMORY;")
+        self._conn.execute("PRAGMA cache_size = -16384;")
         self._register_mask_functions()
 
     def _register_mask_functions(self) -> None:

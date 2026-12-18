@@ -41,7 +41,7 @@ FALLBACK_SQLITE_PATH = "demo_data/saffron_bank.db"
 _STATE_DIR = Path(os.environ.get("STATE_DIR", "")).expanduser() if os.environ.get("STATE_DIR") else None
 CATALOG_PATH = Path(os.environ.get("CATALOG_PATH", str(_STATE_DIR / "catalog.yaml") if _STATE_DIR else "config/catalog.yaml"))
 OVERRIDES_PATH = Path(os.environ.get("OVERRIDES_PATH", str(_STATE_DIR / "overrides.yaml") if _STATE_DIR else "config/overrides.yaml"))
-POLICY_PATH = Path("config/policy.yaml")
+POLICY_PATH = Path(os.environ.get("POLICY_PATH", str(_STATE_DIR / "policy.yaml") if _STATE_DIR else "config/policy.yaml"))
 FRONTEND_DIST_DIR = Path("frontend/dist")
 
 

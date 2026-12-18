@@ -74,7 +74,7 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
   - **Saffron Bank (`config/ground_truth.yaml`)**: **120 / 120** exact matches (`100.00%` precision & recall).
   - **Unseen Renamed Schema (`records_x`, opaque columns `f1`..`f14`)**: **15 / 15** exact matches (`100.00%` precision & recall via value-distribution heuristics for opaque headers).
 - **Median Query Latency (20-row 3-table join, SQLite)**:
-  - `Admin`: `2.50 ms` | `Support`: `261.84 ms` | `Analyst`: `1001.47 ms`
+  - `Admin`: `1.39 ms` | `Support`: `419.13 ms` | `Analyst`: `227.24 ms` (4.4× faster via HMAC-SHA256 LRU cache & SQLite memory PRAGMAs)
 
 ## Environment Variables
 

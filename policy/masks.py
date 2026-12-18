@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import os
 import re
+from functools import lru_cache
 from typing import Any
 
 REDACTED_TOKEN = "[REDACTED]"
@@ -75,13 +76,18 @@ def mask_redact(value: Any) -> str | None:
     return REDACTED_TOKEN
 
 
+@lru_cache(maxsize=16384)
+def _hmac_prefix(secret_bytes: bytes, text: str) -> str:
+    digest = hmac.new(secret_bytes, text.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"h_{digest[:16]}"
+
+
 def mask_hash(value: Any, salt: str | None = None) -> str | None:
     """Deterministically HMAC-SHA256 hash a value so joins and counts still work."""
     if value is None:
         return None
     secret = (salt if salt is not None else get_masking_salt()).encode("utf-8")
-    digest = hmac.new(secret, str(value).encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"h_{digest[:16]}"
+    return _hmac_prefix(secret, str(value))
 
 
 def mask_partial(value: Any, sub_type: str = "general") -> str | None:
