@@ -243,7 +243,16 @@ export function QueryView() {
       {/* Single result */}
       {single && (
         <Card
-          title={<span className="flex items-center gap-2">Result <RoleBadge role={single.role} /></span>}
+          title={
+            <span className="flex items-center gap-2">
+              Result <RoleBadge role={single.role} />
+              {s.branch && (
+                <span className="rounded border border-saffron-400/50 bg-saffron-50 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-saffron-800">
+                  Branch: {s.branch}
+                </span>
+              )}
+            </span>
+          }
           right={single.out.ok ? (
             <div className="flex items-center gap-4 text-[12px] tnum">
               <CellStats res={single.out.data} />

@@ -370,3 +370,36 @@ def test_api_mysql_fallback_and_catalog_override(
     )["catalog"]
     assert cat_after["tables"]["customers"]["columns"]["city"]["tag"] == "PII_MEDIUM"
     assert cat_after["tables"]["customers"]["columns"]["city"]["overridden"] is True
+
+
+def test_api_policy_update(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import shutil
+    import app.api as api_mod
+    from policy.auth import issue_jwt
+
+    monkeypatch.setenv("AUDIT_LOG_PATH", str(tmp_path / "pol_audit.jsonl"))
+    tmp_pol = tmp_path / "policy.yaml"
+    shutil.copy("config/policy.yaml", tmp_pol)
+    monkeypatch.setattr(api_mod, "POLICY_PATH", tmp_pol)
+
+    owner_tok = issue_jwt(username="akshay", role="Owner")
+    auth = {"Authorization": f"Bearer {owner_tok}"}
+
+    bad = asyncio.run(
+        api_mod.policy_update_endpoint(
+            _FakeRequest({"role": "Support", "tag": "PII_HIGH", "action": "drop_table"}, headers=auth)
+        )
+    )
+    assert bad.status_code == 400
+
+    ok = asyncio.run(
+        api_mod.policy_update_endpoint(
+            _FakeRequest({"role": "Support", "tag": "PII_MEDIUM", "action": "redact"}, headers=auth)
+        )
+    )
+    assert ok.status_code == 200
+    assert json.loads(ok.body)["action"] == "redact"
+    pol_after = json.loads(asyncio.run(api_mod.local_policy_endpoint(_FakeRequest(headers=auth))).body)
+    assert pol_after["roles"]["Support"]["tags"]["PII_MEDIUM"]["default"] == "redact"

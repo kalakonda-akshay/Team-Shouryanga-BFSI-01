@@ -66,4 +66,6 @@ export const api = {
   agentsRun: (backend: Backend, limit = 10, token?: string | null) =>
     call<AgentsRunResponse>(`/agents/run?backend=${backend}&limit=${limit}`, { token }),
   policy: (token?: string | null) => call<PolicyDoc>('/policy', { token }),
+  updatePolicy: (token: string, body: { role: string; tag: string; action: string }) =>
+    call<{ updated: boolean; role: string; tag: string; action: string }>('/policy/update', { method: 'POST', token, body }),
 }

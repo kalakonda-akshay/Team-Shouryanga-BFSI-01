@@ -629,6 +629,48 @@ _ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
+_ALLOWED_ACTIONS = frozenset({"show", "partial", "hash", "band", "scrub", "redact"})
+_ALLOWED_POLICY_ROLES = frozenset({"Admin", "Support", "Analyst"})
+
+
+async def policy_update_endpoint(request: Request) -> JSONResponse:
+    """Update a Role x Tag default masking action in policy.yaml (Bearer JWT required)."""
+    claims, err = _authenticate_bearer(request)
+    if err is not None or claims is None:
+        return err  # type: ignore[return-value]
+    try:
+        body = await _parse_json_dict(request)
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON request body."}, status_code=400)
+
+    role_name = str(body.get("role", "")).strip()
+    tag = str(body.get("tag", "")).strip()
+    action = str(body.get("action", "")).strip()
+    if role_name not in _ALLOWED_POLICY_ROLES or tag not in _ALLOWED_TAGS or action not in _ALLOWED_ACTIONS:
+        return JSONResponse({"error": "Valid role, tag, and masking action are required."}, status_code=400)
+    if not POLICY_PATH.exists():
+        return JSONResponse({"error": "policy.yaml not found."}, status_code=404)
+
+    doc = yaml.safe_load(POLICY_PATH.read_text(encoding="utf-8")) or {}
+    doc.setdefault("roles", {}).setdefault(role_name, {}).setdefault("tags", {}).setdefault(tag, {})["default"] = action
+    POLICY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    POLICY_PATH.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    load_policy(POLICY_PATH)
+
+    _audit_logger().log(
+        user=str(claims["sub"]),
+        role=str(claims["role"]),
+        dialect="policy",
+        status="allowed",
+        original_query=f"POLICY_UPDATE {role_name}.{tag}->{action}",
+        rewritten_query=None,
+        tables=[],
+        row_count=1,
+        latency_ms=0.0,
+    )
+    return JSONResponse({"updated": True, "role": role_name, "tag": tag, "action": action})
+
+
 async def local_policy_endpoint(request: Request) -> JSONResponse:
     """Serve parsed config/policy.yaml for the React Policy Matrix view (Bearer JWT required)."""
     _claims, err = _authenticate_bearer(request)
@@ -656,6 +698,7 @@ _API_ROUTES = [
     Route("/leak-score", leak_score_endpoint, methods=["GET"]),
     Route("/agents/run", agents_run_endpoint, methods=["GET"]),
     Route("/policy", local_policy_endpoint, methods=["GET"]),
+    Route("/policy/update", policy_update_endpoint, methods=["POST"]),
 ]
 
 _ROUTES: list[Route | Mount] = [

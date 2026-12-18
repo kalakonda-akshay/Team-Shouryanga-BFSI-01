@@ -68,7 +68,7 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
 
 ## Test Results, Accuracy & Timings
 
-- **Test Suite (`pytest -v`)**: **79 passed, 0 skipped** (SQLite + live PostgreSQL parity, MySQL dialect & 503 fallback, JWT auth, Owner login + Admin-gate, break-glass grant/revoke, row-level scoping, attack suite, scanner, masks, leak score, REST API + catalog override, new column alarm, hash-chained audit log).
+- **Test Suite (`pytest -v`)**: **80 passed, 0 skipped** (SQLite + live PostgreSQL parity, MySQL dialect & 503 fallback, JWT auth, Owner login + Admin-gate, break-glass grant/revoke, row-level scoping, attack suite, scanner, masks, leak score, REST API + catalog override + interactive policy update, new column alarm, hash-chained audit log).
 - **Leak Score (`app.cli leak-score --limit 20`)**: **0 leaks / 1,440 sensitive cells (`100.00%` leak-free)** across all 9 tables.
 - **Scanner Accuracy**:
   - **Saffron Bank (`config/ground_truth.yaml`)**: **120 / 120** exact matches (`100.00%` precision & recall).

@@ -27,6 +27,20 @@ export function CatalogView() {
   const [rescanning, setRescanning] = useState(false)
   const [editing, setEditing] = useState<{ table: string; column: string; tag: Tag; sub_type: string } | null>(null)
   const [savingOverride, setSavingOverride] = useState(false)
+  const [editPolicy, setEditPolicy] = useState(false)
+  const [savingPolicy, setSavingPolicy] = useState<string | null>(null)
+
+  async function changePolicyAction(roleName: string, tagName: Tag, action: string) {
+    if (!s.token) return
+    const key = `${roleName}.${tagName}`
+    setSavingPolicy(key)
+    const r = await api.updatePolicy(s.token, { role: roleName, tag: tagName, action })
+    setSavingPolicy(null)
+    if (r.ok) {
+      const p = await api.policy(s.token)
+      if (p.ok) setPolicy(p.data)
+    }
+  }
 
   useEffect(() => {
     if (!s.token) return
@@ -197,7 +211,16 @@ export function CatalogView() {
           </div>
         </Card>
 
-        <Card title="Role × Tag Policy Matrix" subtitle={<>Live from <span className="font-mono">config/policy.yaml</span></>} className="self-start">
+        <Card
+          title="Role × Tag Policy Matrix"
+          subtitle={<>Live from <span className="font-mono">config/policy.yaml</span></>}
+          right={s.hasToken ? (
+            <button className={editPolicy ? 'btn-primary !py-1 !text-[11px]' : 'btn-ghost !py-1 !text-[11px]'} onClick={() => setEditPolicy((v) => !v)}>
+              {editPolicy ? 'Done Editing' : 'Edit Rules'}
+            </button>
+          ) : undefined}
+          className="self-start"
+        >
           {policyErr && <div className="p-3"><ErrorPanel title="Policy unavailable">{policyErr}</ErrorPanel></div>}
           {!policy && !policyErr && <div className="flex items-center gap-2 p-4 text-[12.5px] text-slate-500"><Spinner /> Loading policy…</div>}
           {policy && (
@@ -230,7 +253,21 @@ export function CatalogView() {
                         const action = tp?.default ?? rp?.default ?? 'redact'
                         return (
                           <td key={r} className="border-b border-slate-100 px-2 py-2 align-top sm:px-3 sm:py-2.5">
-                            <ActionBadge action={action} />
+                            {editPolicy ? (
+                              <select
+                                aria-label={`Policy action for ${r} ${t}`}
+                                disabled={savingPolicy === `${r}.${t}`}
+                                value={action}
+                                onChange={(e) => changePolicyAction(r, t, e.target.value)}
+                                className="input !w-auto !py-0.5 !text-[11px] font-mono"
+                              >
+                                {['show', 'partial', 'hash', 'band', 'scrub', 'redact'].map((act) => (
+                                  <option key={act} value={act}>{act}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <ActionBadge action={action} />
+                            )}
                             {tp?.sub_types && Object.entries(tp.sub_types).map(([st, a]) => (
                               <div key={st} className="mt-1 flex items-center gap-1 text-[10.5px] text-slate-500">
                                 <span className="font-mono">{st}</span>→<ActionBadge action={a} />
