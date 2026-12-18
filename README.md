@@ -46,7 +46,7 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
 
 ## Architecture
 
-- **`adapters/`**: `DatabaseAdapter` interface (`base.py`) with read-only `SQLiteAdapter` (`mode=ro`, `PRAGMA query_only=ON`) and `PostgresAdapter` (`default_transaction_read_only=on`, quoted uppercase identifiers).
+- **`adapters/`**: `DatabaseAdapter` interface (`base.py`) with read-only `SQLiteAdapter` (`mode=ro`, `PRAGMA query_only=ON`, memory cache PRAGMAs), `PostgresAdapter` (`default_transaction_read_only=on`, quoted uppercase identifiers), and `MySQLAdapter` (`SET SESSION TRANSACTION READ ONLY`).
 - **`scanner/`**: Header rules (abbreviations, Hinglish like `pita_nm`, case-insensitive) + value-pattern detectors (`rules.py`) writing `config/catalog.yaml` while preserving manual overrides in `config/overrides.yaml`.
 - **`policy/`**: `config/policy.yaml` maps `role × tag × sub_type` to `show`, `partial`, `hash`, `band`, `scrub`, or `redact`. Mask functions live in `policy/masks.py`.
 - **`engine/`**:
@@ -90,7 +90,7 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
 
 ## Known Limits
 
-- **Join subquery materialization**: Wrapping base tables in masked subqueries prevents SQLite from pushing join/limit plans into raw indexes on non-Admin multi-table joins (~1.0 s on the 3-table Analyst join).
+- **Join subquery materialization**: Wrapping base tables in masked subqueries prevents SQLite from pushing join/limit plans into raw indexes on non-Admin multi-table joins (`227.24 ms` on the 3-table Analyst join after HMAC-SHA256 caching; `419.13 ms` on Support).
 - **Unlabelled non-pattern columns**: Opaque-header heuristics (`col_*`, `f*`) require consistent sample patterns; generic non-opaque unlabelled text without cues falls back to `NONE` (unless unscanned, which fails closed to `[REDACTED]`).
 - **Regex free-text scrubbing**: `mask_scrub` scrubs structured PII patterns, signatures, holder phrases, addresses with pincodes, and JSON PII keys; arbitrary prose names without context cues are not NER-redacted.
 
@@ -113,4 +113,4 @@ AI coding assistants were used during development for scaffolding, refactoring, 
 
 ## Originality Declaration
 
-The masking gateway, scanner rules, policy engine, AST rewriter, leak-score checker, hash-chained audit logger, CLI, REST API, and Streamlit dashboard were built by **Team Shouryanga** for **ZENITH 2K26 (BFSI-01)** on top of the organizers' provided Saffron Bank dataset and standard open-source Python libraries.
+The masking gateway, scanner rules, policy engine, AST rewriter, leak-score checker, hash-chained audit logger, 4 autonomous agents, CLI, REST API, React console, and legacy Streamlit dashboard were built by **Team Shouryanga** for **ZENITH 2K26 (BFSI-01)** on top of the organizers' provided Saffron Bank dataset and standard open-source libraries.
