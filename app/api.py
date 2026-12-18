@@ -619,10 +619,10 @@ class _RateLimitAndBodySizeMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         normalized = path[4:] if path.startswith("/api") else path
         if path != "/health" and normalized != "/health" and path.startswith(self._API_PREFIXES):
-            client_ip = (
-                request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-                or (request.client.host if request.client else "unknown")
-            )
+            direct_ip = request.client.host if request.client else "unknown"
+            trust_proxy = os.environ.get("TRUST_PROXY_HEADERS", "0") == "1"
+            forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip() if trust_proxy else ""
+            client_ip = forwarded or direct_ip
             is_sensitive = normalized.startswith(self._SENSITIVE_PREFIXES)
             bucket_name = "sensitive" if is_sensitive else "general"
             limit = self._sensitive_limit if is_sensitive else self._general_limit

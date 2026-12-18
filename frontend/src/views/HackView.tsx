@@ -48,13 +48,17 @@ export function HackView() {
     }
     setVerdict({ role, sql, out, admin, leaks })
     setBusy(false)
-    if (!out.ok) toast('success', 'Attack blocked', out.error)
+    if (!out.ok) {
+      if (out.status === 400) toast('success', 'Attack blocked', out.error)
+      else toast('error', `Unverified (HTTP ${out.status || 'ERR'})`, out.error)
+    }
     else if (leaks && leaks.leaked > 0) toast('error', 'Raw data leaked', `${leaks.leaked} raw values escaped masking`)
     else toast('info', 'Allowed & masked', 'Query ran; no raw values leaked')
   }
 
   const v = verdict
-  const blocked = v && !v.out.ok
+  const blocked = v && !v.out.ok && v.out.status === 400
+  const unverified = v && !v.out.ok && v.out.status !== 400
   const allowed = v && v.out.ok
   const leaked = v?.leaks?.leaked ?? 0
 
@@ -117,6 +121,23 @@ export function HackView() {
               <div className="mt-1.5 text-[11px] font-semibold uppercase tracking-wider text-red-700/70">Gateway rejection reason</div>
               <p className="mt-0.5 break-words font-mono text-[13px] text-red-900">{v.out.error}</p>
               <p className="mt-2 text-[12px] text-red-800/80">No SQL reached the database. The rejection was written to the SHA-256 audit chain.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {unverified && v && !v.out.ok && (
+        <div className="overflow-hidden rounded-lg border border-amber-300 border-l-[4px] border-l-amber-600 bg-amber-50">
+          <div className="flex items-start gap-4 p-5">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-amber-600 text-white"><ShieldX className="h-6 w-6" /></span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[16px] font-bold tracking-wide text-amber-800">UNVERIFIED — API / NETWORK ERROR</h2>
+                <RoleBadge role={v.role} />
+                <span className="rounded bg-amber-600/10 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-amber-800">HTTP {v.out.status || 'ERR'}</span>
+              </div>
+              <p className="mt-1 break-words font-mono text-[13px] text-amber-900">{v.out.error}</p>
+              <p className="mt-2 text-[12px] text-amber-800/80">Request failed before reaching the SQL AST validator (auth, rate limit, or backend offline) — not counted as a blocked attack.</p>
             </div>
           </div>
         </div>
