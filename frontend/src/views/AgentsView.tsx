@@ -26,15 +26,16 @@ export function AgentsView() {
   const [busy, setBusy] = useState(false)
 
   const runAgents = useCallback(async () => {
+    if (!s.token) return
     setBusy(true)
     setErr(null)
-    const r = await api.agentsRun(s.backend, limit)
+    const r = await api.agentsRun(s.backend, limit, s.token)
     if (r.ok) setData(r.data)
     else { setData(null); setErr(r.error) }
     setBusy(false)
-  }, [s.backend, limit])
+  }, [s.backend, limit, s.token])
 
-  useEffect(() => { runAgents() }, [s.backend]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (s.token) runAgents() }, [s.backend, s.token]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const overall = data ? statusStyle(data.overall_status) : null
 

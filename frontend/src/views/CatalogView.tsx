@@ -27,8 +27,9 @@ export function CatalogView() {
   const [rescanning, setRescanning] = useState(false)
 
   useEffect(() => {
-    api.policy().then((r) => (r.ok ? setPolicy(r.data) : setPolicyErr(r.error)))
-  }, [])
+    if (!s.token) return
+    api.policy(s.token).then((r) => (r.ok ? setPolicy(r.data) : setPolicyErr(r.error)))
+  }, [s.token])
 
   const rows = useMemo(() => {
     const out: { table: string; column: string; data_type: string; tag: Tag; sub_type: string; confidence: number; reason: string; overridden: boolean }[] = []

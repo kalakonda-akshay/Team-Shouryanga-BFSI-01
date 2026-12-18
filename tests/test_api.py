@@ -82,12 +82,13 @@ def test_api_health_and_query_masking_and_rejection(
     assert bad_resp.status_code == 400
     assert "not allowed" in json.loads(bad_resp.body)["error"]
 
-    # Audit chain verifies intact
-    ver_resp = asyncio.run(audit_verify_endpoint(_FakeRequest()))
+    # Audit chain verifies intact (authenticated)
+    auth_sup = {"Authorization": f"Bearer {sup_tok}"}
+    ver_resp = asyncio.run(audit_verify_endpoint(_FakeRequest(headers=auth_sup)))
     assert json.loads(ver_resp.body)["valid"] is True
 
-    # Leak score via API is 0 leaks
-    leak_resp = asyncio.run(leak_score_endpoint(_FakeRequest(query_params={"limit": "5"})))
+    # Leak score via API is 0 leaks (authenticated)
+    leak_resp = asyncio.run(leak_score_endpoint(_FakeRequest(query_params={"limit": "5"}, headers=auth_sup)))
     assert json.loads(leak_resp.body)["leaked_cells"] == 0
 
     # Input bounds validation: invalid backend, oversized SQL, out-of-range TTL / limit
@@ -121,7 +122,9 @@ def test_api_health_and_query_masking_and_rejection(
     )
     assert bad_ttl.status_code == 400
 
-    bad_limit = asyncio.run(leak_score_endpoint(_FakeRequest(query_params={"limit": "500"})))
+    bad_limit = asyncio.run(
+        leak_score_endpoint(_FakeRequest(query_params={"limit": "500"}, headers=auth_sup))
+    )
     assert bad_limit.status_code == 400
 
 
@@ -194,8 +197,14 @@ def test_api_new_governance_endpoints(
     )["access_token"]
     auth_headers = {"Authorization": f"Bearer {tok}"}
 
+    # Unauthenticated governance routes must reject with 401
+    assert asyncio.run(api_mod.local_policy_endpoint(_FakeRequest())).status_code == 401
+    assert asyncio.run(api_mod.audit_logs_endpoint(_FakeRequest())).status_code == 401
+    assert asyncio.run(api_mod.agents_run_endpoint(_FakeRequest())).status_code == 401
+    assert asyncio.run(api_mod.catalog_endpoint(_FakeRequest())).status_code == 401
+
     # Policy endpoint returns roles
-    pol_resp = asyncio.run(api_mod.local_policy_endpoint(_FakeRequest()))
+    pol_resp = asyncio.run(api_mod.local_policy_endpoint(_FakeRequest(headers=auth_headers)))
     assert pol_resp.status_code == 200
     assert "roles" in json.loads(pol_resp.body)
 
@@ -223,13 +232,13 @@ def test_api_new_governance_endpoints(
     assert json.loads(rescan_resp.body)["tables_scanned"] == 9
 
     # Audit logs endpoint returns recent entries
-    logs_resp = asyncio.run(api_mod.audit_logs_endpoint(_FakeRequest(query_params={"limit": "10"})))
+    logs_resp = asyncio.run(api_mod.audit_logs_endpoint(_FakeRequest(query_params={"limit": "10"}, headers=auth_headers)))
     assert logs_resp.status_code == 200
     assert len(json.loads(logs_resp.body)["entries"]) >= 2
 
     # Agents run endpoint returns all 4 agents
     agents_resp = asyncio.run(
-        api_mod.agents_run_endpoint(_FakeRequest(query_params={"backend": "sqlite", "limit": "5"}))
+        api_mod.agents_run_endpoint(_FakeRequest(query_params={"backend": "sqlite", "limit": "5"}, headers=auth_headers))
     )
     assert agents_resp.status_code == 200
     agents_data = json.loads(agents_resp.body)

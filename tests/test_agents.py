@@ -17,8 +17,13 @@ DB_PATH = Path("B1_Smart_Data_Masking_PII (1)/B1_Smart_Data_Masking_PII/sql/sqli
 
 
 class _FakeReq:
-    def __init__(self, query_params: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        query_params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self.query_params = query_params or {}
+        self.headers = headers or {}
 
 
 def test_agent_orchestrator_all_four_agents_ok(tmp_path: Path) -> None:
@@ -41,8 +46,15 @@ def test_agent_orchestrator_all_four_agents_ok(tmp_path: Path) -> None:
 
 
 def test_agents_run_api_endpoint(monkeypatch, tmp_path: Path) -> None:
+    from policy.auth import issue_jwt
+
     monkeypatch.setenv("AUDIT_LOG_PATH", str(tmp_path / "api_agents.jsonl"))
-    resp = asyncio.run(agents_run_endpoint(_FakeReq({"backend": "sqlite", "limit": "5"})))
+    tok = issue_jwt(username="support_ravi", role="Support")
+    resp = asyncio.run(
+        agents_run_endpoint(
+            _FakeReq({"backend": "sqlite", "limit": "5"}, headers={"Authorization": f"Bearer {tok}"})
+        )
+    )
     assert resp.status_code == 200
     data = json.loads(resp.body)
     assert len(data["agents"]) == 4

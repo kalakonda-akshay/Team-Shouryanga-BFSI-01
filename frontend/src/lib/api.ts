@@ -50,12 +50,16 @@ export const api = {
     call<BreakGlassRecord>('/break-glass', { method: 'POST', token, body }),
   breakGlassRevoke: (token: string) =>
     call<{ revoked: boolean; user: string }>('/break-glass/revoke', { method: 'POST', token }),
-  catalog: (backend: Backend) => call<CatalogResponse>(`/catalog?backend=${backend}`),
+  catalog: (backend: Backend, token?: string | null) =>
+    call<CatalogResponse>(`/catalog?backend=${backend}`, { token }),
   rescanCatalog: (token: string, backend: Backend) =>
     call<{ tables_scanned: number; backend: Backend; unscanned_alarms: string[] }>(`/catalog/rescan?backend=${backend}`, { method: 'POST', token }),
-  leakScore: (backend: Backend, limit: number) => call<LeakReport>(`/leak-score?backend=${backend}&limit=${limit}`),
-  auditVerify: () => call<AuditVerify>('/audit/verify'),
-  auditLogs: (limit = 25) => call<{ entries: AuditLogEntry[] }>(`/audit/logs?limit=${limit}`),
-  agentsRun: (backend: Backend, limit = 10) => call<AgentsRunResponse>(`/agents/run?backend=${backend}&limit=${limit}`),
-  policy: () => call<PolicyDoc>('/policy'),
+  leakScore: (backend: Backend, limit: number, token?: string | null) =>
+    call<LeakReport>(`/leak-score?backend=${backend}&limit=${limit}`, { token }),
+  auditVerify: (token?: string | null) => call<AuditVerify>('/audit/verify', { token }),
+  auditLogs: (limit = 25, token?: string | null) =>
+    call<{ entries: AuditLogEntry[] }>(`/audit/logs?limit=${limit}`, { token }),
+  agentsRun: (backend: Backend, limit = 10, token?: string | null) =>
+    call<AgentsRunResponse>(`/agents/run?backend=${backend}&limit=${limit}`, { token }),
+  policy: (token?: string | null) => call<PolicyDoc>('/policy', { token }),
 }

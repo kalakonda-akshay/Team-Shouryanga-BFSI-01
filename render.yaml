@@ -15,20 +15,3 @@ services:
         value: demo_data/saffron_bank.db
       - key: AUDIT_LOG_PATH
         value: audit_logs/audit.jsonl
-
-  - type: web
-    name: saffron-masking-api
-    runtime: docker
-    plan: free
-    dockerCommand: uvicorn app.api:app --host 0.0.0.0 --port $PORT
-    envVars:
-      - key: MASKING_SALT
-        generateValue: true
-      - key: JWT_SECRET
-        generateValue: true
-      - key: AKSHAY_PASSWORD
-        sync: false
-      - key: SQLITE_DB_PATH
-        value: demo_data/saffron_bank.db
-      - key: AUDIT_LOG_PATH
-        value: audit_logs/audit.jsonl

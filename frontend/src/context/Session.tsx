@@ -16,6 +16,7 @@ interface SessionValue {
   role: Role | null
   /** Role actually applied by the gateway (Admin while a break-glass grant is active). */
   effectiveRole: Role | null
+  token: string | null
   hasToken: boolean
   loginState: LoginState
   loginError: string | null
@@ -59,8 +60,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null)
   const [catalogError, setCatalogError] = useState<string | null>(null)
 
-  // JWT lives in a ref only — in memory, never localStorage/sessionStorage/cookies.
+  // JWT lives in a ref/state only — in memory, never localStorage/sessionStorage/cookies.
   const tokenRef = useRef<string | null>(null)
+  const [token, setToken] = useState<string | null>(null)
   const [hasToken, setHasToken] = useState(false)
 
   useEffect(() => {
@@ -73,6 +75,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     const u = username.trim()
     tokenRef.current = null
+    setToken(null)
     setHasToken(false)
     setRole(null)
     if (!u) { setLoginState('error'); setLoginError('Enter a username.'); return }
@@ -82,6 +85,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (cancelled) return
       if (r.ok) {
         tokenRef.current = r.data.access_token
+        setToken(r.data.access_token)
         setHasToken(true)
         setRole(r.data.role)
         setLoginState('ok')
@@ -117,17 +121,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const effectiveRole: Role | null = bgActive ? 'Admin' : role
 
   const refreshCatalog = useCallback(async () => {
-    const r = await api.catalog(backend)
+    if (!tokenRef.current) return
+    const r = await api.catalog(backend, tokenRef.current)
     if (r.ok) { setCatalog(r.data); setCatalogError(null) } else { setCatalogError(r.error) }
   }, [backend])
 
-  // Catalog + New Column Alarm: load on backend change, poll every 30 s.
+  // Catalog + New Column Alarm: load on backend/token ready, poll every 30 s.
   useEffect(() => {
+    if (!token) return
     setCatalog(null)
     refreshCatalog()
     const id = setInterval(refreshCatalog, 30000)
     return () => clearInterval(id)
-  }, [refreshCatalog])
+  }, [refreshCatalog, token])
 
   const runQuery = useCallback(
     async (sql: string): Promise<Outcome<QueryResponse>> => {
@@ -176,14 +182,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const value = useMemo<SessionValue>(
     () => ({
       username, setUsername, backend, setBackend, branch, setBranch,
-      role, effectiveRole, hasToken, loginState, loginError, health,
+      role, effectiveRole, token, hasToken, loginState, loginError, health,
       breakGlass: bgActive ? breakGlass : null,
       breakGlassRemaining: bgActive ? breakGlassRemaining : 0,
       grantBreakGlass, revokeBreakGlass, endBreakGlassLocal: () => setBreakGlass(null),
       runQuery, loginAs, queryAs,
       catalog, catalogError, alarms: catalog?.unscanned_alarms ?? [], refreshCatalog, rescanCatalog,
     }),
-    [username, backend, branch, role, effectiveRole, hasToken, loginState, loginError, health, breakGlass, bgActive,
+    [username, backend, branch, role, effectiveRole, token, hasToken, loginState, loginError, health, breakGlass, bgActive,
       breakGlassRemaining, grantBreakGlass, revokeBreakGlass, runQuery, loginAs, queryAs, catalog, catalogError, refreshCatalog, rescanCatalog],
   )
 

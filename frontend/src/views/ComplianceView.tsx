@@ -18,30 +18,33 @@ export function ComplianceView() {
   const [logsBusy, setLogsBusy] = useState(false)
 
   const runLeak = useCallback(async () => {
+    if (!s.token) return
     setLeakBusy(true)
     setLeakErr(null)
-    const r = await api.leakScore(s.backend, limit)
+    const r = await api.leakScore(s.backend, limit, s.token)
     if (r.ok) setLeak(r.data); else { setLeak(null); setLeakErr(r.error) }
     setLeakBusy(false)
-  }, [s.backend, limit])
+  }, [s.backend, limit, s.token])
 
   const runAudit = useCallback(async () => {
+    if (!s.token) return
     setAuditBusy(true)
     setAuditErr(null)
-    const r = await api.auditVerify()
+    const r = await api.auditVerify(s.token)
     if (r.ok) setAudit(r.data); else { setAudit(null); setAuditErr(r.error) }
     setAuditBusy(false)
-  }, [])
+  }, [s.token])
 
   const loadLogs = useCallback(async () => {
+    if (!s.token) return
     setLogsBusy(true)
-    const r = await api.auditLogs(25)
+    const r = await api.auditLogs(25, s.token)
     if (r.ok) setLogs(r.data.entries)
     setLogsBusy(false)
-  }, [])
+  }, [s.token])
 
-  useEffect(() => { runAudit(); loadLogs() }, [runAudit, loadLogs])
-  useEffect(() => { runLeak() }, [s.backend]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (s.token) { runAudit(); loadLogs() } }, [s.token, runAudit, loadLogs])
+  useEffect(() => { if (s.token) runLeak() }, [s.backend, s.token]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const clean = leak && leak.leaked_cells === 0
 

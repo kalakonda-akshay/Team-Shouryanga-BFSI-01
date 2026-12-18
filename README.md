@@ -68,7 +68,7 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
 
 ## Test Results, Accuracy & Timings
 
-- **Test Suite (`pytest -v`)**: **73 passed, 0 skipped** (SQLite + live PostgreSQL parity, MySQL dialect, JWT auth, break-glass, row-level scoping, attack suite, scanner, masks, leak score, REST API, new column alarm, hash-chained audit log).
+- **Test Suite (`pytest -v`)**: **78 passed, 0 skipped** (SQLite + live PostgreSQL parity, MySQL dialect, JWT auth, Owner login, break-glass grant/revoke, row-level scoping, attack suite, scanner, masks, leak score, REST API, new column alarm, hash-chained audit log).
 - **Leak Score (`app.cli leak-score --limit 20`)**: **0 leaks / 1,440 sensitive cells (`100.00%` leak-free)** across all 9 tables.
 - **Scanner Accuracy**:
   - **Saffron Bank (`config/ground_truth.yaml`)**: **120 / 120** exact matches (`100.00%` precision & recall).
@@ -82,6 +82,7 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
 | --- | --- | --- | --- |
 | `MASKING_SALT` | Yes | *(set in `.env`)* | Secret key for HMAC-SHA256 hashing; gateway refuses to start if unset |
 | `JWT_SECRET` | Optional | Derived from `MASKING_SALT` | Signing key for HS256 API/dashboard JWTs |
+| `AKSHAY_PASSWORD` | Yes (Web UI) | *(set in `.env` / Render)* | Password for `akshay` Owner Sign-In (`POST /api/auth/akshay`) |
 | `SQLITE_DB_PATH` | Yes (SQLite) | `B1_Smart_Data_Masking_PII (1)/.../saffron_bank.db` | Path to read-only SQLite database |
 | `POSTGRES_DSN` | Yes (Postgres) | `postgresql://postgres:postgres@127.0.0.1:5432/saffron_bank` | PostgreSQL connection URI |
 | `AUDIT_LOG_PATH` | Optional | `audit_logs/audit.jsonl` | Path to hash-chained JSONL audit log |

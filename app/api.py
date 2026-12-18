@@ -283,7 +283,10 @@ async def query_endpoint(request: Request) -> JSONResponse:
 
 
 async def catalog_endpoint(request: Request) -> JSONResponse:
-    """Return the current tag catalog and any unscanned-column alarms."""
+    """Return the current tag catalog and any unscanned-column alarms (Bearer JWT required)."""
+    _claims, err = _authenticate_bearer(request)
+    if err is not None:
+        return err
     backend = request.query_params.get("backend", "sqlite")
     try:
         _validate_backend(backend)
@@ -298,13 +301,19 @@ async def catalog_endpoint(request: Request) -> JSONResponse:
     return JSONResponse({"catalog": cat, "unscanned_alarms": alarms})
 
 
-async def audit_verify_endpoint(_request: Request) -> JSONResponse:
-    """Verify the tamper-evident audit hash chain."""
+async def audit_verify_endpoint(request: Request) -> JSONResponse:
+    """Verify the tamper-evident audit hash chain (Bearer JWT required)."""
+    _claims, err = _authenticate_bearer(request)
+    if err is not None:
+        return err
     return JSONResponse(_audit_logger().verify_chain())
 
 
 async def audit_logs_endpoint(request: Request) -> JSONResponse:
-    """Return recent sanitized, hash-chained audit log entries (newest first)."""
+    """Return recent sanitized, hash-chained audit log entries (Bearer JWT required)."""
+    _claims, err = _authenticate_bearer(request)
+    if err is not None:
+        return err
     try:
         limit = int(request.query_params.get("limit", "25"))
     except ValueError:
@@ -379,7 +388,10 @@ async def catalog_rescan_endpoint(request: Request) -> JSONResponse:
 
 
 async def leak_score_endpoint(request: Request) -> JSONResponse:
-    """Run automated leak-score check across all catalog tables."""
+    """Run automated leak-score check across all catalog tables (Bearer JWT required)."""
+    _claims, err = _authenticate_bearer(request)
+    if err is not None:
+        return err
     backend = request.query_params.get("backend", "sqlite")
     try:
         _validate_backend(backend)
@@ -403,7 +415,10 @@ async def leak_score_endpoint(request: Request) -> JSONResponse:
 
 
 async def agents_run_endpoint(request: Request) -> JSONResponse:
-    """Run all 4 autonomous governance, red-team, audit, and steward agents."""
+    """Run all 4 autonomous governance, red-team, audit, and steward agents (Bearer JWT required)."""
+    _claims, err = _authenticate_bearer(request)
+    if err is not None:
+        return err
     backend = request.query_params.get("backend", "sqlite")
     try:
         _validate_backend(backend)
@@ -516,8 +531,11 @@ _ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
-async def local_policy_endpoint(_request: Request) -> JSONResponse:
-    """Serve parsed config/policy.yaml for the React Policy Matrix view."""
+async def local_policy_endpoint(request: Request) -> JSONResponse:
+    """Serve parsed config/policy.yaml for the React Policy Matrix view (Bearer JWT required)."""
+    _claims, err = _authenticate_bearer(request)
+    if err is not None:
+        return err
     if not POLICY_PATH.exists():
         return JSONResponse({"error": "policy.yaml not found."}, status_code=404)
     doc = yaml.safe_load(POLICY_PATH.read_text(encoding="utf-8")) or {}
