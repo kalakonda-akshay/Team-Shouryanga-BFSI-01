@@ -36,6 +36,10 @@ interface SessionValue {
   alarms: string[]
   refreshCatalog: () => Promise<void>
   rescanCatalog: () => Promise<Outcome<{ tables_scanned: number; backend: Backend; unscanned_alarms: string[] }>>
+  agentStatus: 'ok' | 'warning' | 'alert' | null
+  setAgentStatus: (s: 'ok' | 'warning' | 'alert' | null) => void
+  watchdogOn: boolean
+  setWatchdogOn: (v: boolean) => void
 }
 
 const Ctx = createContext<SessionValue | null>(null)
@@ -59,6 +63,8 @@ export function SessionProvider({ children, ownerToken = null }: { children: Rea
   const [now, setNow] = useState(() => Date.now())
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null)
   const [catalogError, setCatalogError] = useState<string | null>(null)
+  const [agentStatus, setAgentStatus] = useState<'ok' | 'warning' | 'alert' | null>(null)
+  const [watchdogOn, setWatchdogOn] = useState(false)
 
   // JWT lives in a ref/state only — in memory, never localStorage/sessionStorage/cookies.
   const tokenRef = useRef<string | null>(null)
@@ -179,6 +185,20 @@ export function SessionProvider({ children, ownerToken = null }: { children: Rea
     return r
   }, [backend, refreshCatalog])
 
+  // Agent Watchdog: optional 30s background poll when enabled.
+  useEffect(() => {
+    if (!watchdogOn || !token) return
+    const tick = () => {
+      if (!tokenRef.current) return
+      api.agentsRun(backend, 5, tokenRef.current).then((r) => {
+        if (r.ok) setAgentStatus(r.data.overall_status)
+      })
+    }
+    tick()
+    const id = setInterval(tick, 30000)
+    return () => clearInterval(id)
+  }, [watchdogOn, backend, token])
+
   const value = useMemo<SessionValue>(
     () => ({
       username, setUsername, backend, setBackend, branch, setBranch,
@@ -188,9 +208,11 @@ export function SessionProvider({ children, ownerToken = null }: { children: Rea
       grantBreakGlass, revokeBreakGlass, endBreakGlassLocal: () => setBreakGlass(null),
       runQuery, loginAs, queryAs,
       catalog, catalogError, alarms: catalog?.unscanned_alarms ?? [], refreshCatalog, rescanCatalog,
+      agentStatus, setAgentStatus, watchdogOn, setWatchdogOn,
     }),
     [username, backend, branch, role, effectiveRole, token, hasToken, loginState, loginError, health, breakGlass, bgActive,
-      breakGlassRemaining, grantBreakGlass, revokeBreakGlass, runQuery, loginAs, queryAs, catalog, catalogError, refreshCatalog, rescanCatalog],
+      breakGlassRemaining, grantBreakGlass, revokeBreakGlass, runQuery, loginAs, queryAs, catalog, catalogError, refreshCatalog, rescanCatalog,
+      agentStatus, watchdogOn],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

@@ -30,10 +30,10 @@ export function AgentsView() {
     setBusy(true)
     setErr(null)
     const r = await api.agentsRun(s.backend, limit, s.token)
-    if (r.ok) setData(r.data)
+    if (r.ok) { setData(r.data); s.setAgentStatus(r.data.overall_status) }
     else { setData(null); setErr(r.error) }
     setBusy(false)
-  }, [s.backend, limit, s.token])
+  }, [s.backend, limit, s.token]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (s.token) runAgents() }, [s.backend, s.token]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -63,6 +63,16 @@ export function AgentsView() {
             value={limit}
             onChange={(e) => setLimit(Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
           />
+          <button
+            type="button"
+            onClick={() => s.setWatchdogOn(!s.watchdogOn)}
+            aria-pressed={s.watchdogOn}
+            className={s.watchdogOn ? 'btn-dark' : 'btn-ghost'}
+            title="Auto-run all 4 agents every 30 seconds"
+          >
+            <span className={`h-2 w-2 rounded-full ${s.watchdogOn ? 'bg-emerald-400 animate-pulse' : 'bg-slate-400'}`} />
+            Watchdog {s.watchdogOn ? 'ON' : 'OFF'}
+          </button>
           <button className="btn-primary" onClick={runAgents} disabled={busy}>
             {busy ? <Spinner className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 fill-current" />} Run All Agents
           </button>

@@ -20,7 +20,7 @@ const GROUPS: { label: string; items: { id: ViewId; label: string; sub: string; 
 export function Sidebar({ view, onChange, open = false, onClose }: {
   view: ViewId; onChange: (v: ViewId) => void; open?: boolean; onClose?: () => void
 }) {
-  const { health, alarms } = useSession()
+  const { health, alarms, agentStatus, watchdogOn } = useSession()
   const hs = health === 'online' ? ['bg-emerald-500', 'Gateway online'] : health === 'offline' ? ['bg-red-500', 'Gateway unreachable'] : ['bg-slate-500 animate-pulse', 'Checking gateway…']
 
   return (
@@ -62,6 +62,20 @@ export function Sidebar({ view, onChange, open = false, onClose }: {
                         </span>
                         {id === 'catalog' && alarms.length > 0 && (
                           <span title={`${alarms.length} unscanned column alarm(s)`} className="ml-auto rounded-sm bg-red-600 px-1.5 py-px font-mono text-[10px] font-semibold text-white tnum">{alarms.length}</span>
+                        )}
+                        {id === 'agents' && (agentStatus || watchdogOn) && (
+                          <span
+                            title={`Agent swarm status: ${agentStatus ?? 'watchdog active'}`}
+                            className={`ml-auto rounded-sm px-1.5 py-px font-mono text-[9.5px] font-semibold uppercase ${
+                              agentStatus === 'alert'
+                                ? 'bg-red-600 text-white'
+                                : agentStatus === 'warning'
+                                  ? 'bg-amber-500 text-navy-950'
+                                  : 'bg-emerald-600 text-white'
+                            }`}
+                          >
+                            {agentStatus === 'warning' ? 'WARN' : agentStatus === 'alert' ? 'ALERT' : 'OK'}
+                          </span>
                         )}
                       </button>
                     </li>
