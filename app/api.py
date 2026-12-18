@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import re
 import time
@@ -115,6 +117,65 @@ async def login_endpoint(request: Request) -> JSONResponse:
     role = users[username]["role"]
     token = issue_jwt(username=username, role=role, allowed_branch=branch)
     return JSONResponse({"access_token": token, "token_type": "bearer", "role": role})
+
+
+async def akshay_login_endpoint(request: Request) -> JSONResponse:
+    """Real password-authenticated HS256 JWT login restricted exclusively to 'akshay'."""
+    expected_pw = os.environ.get("AKSHAY_PASSWORD", "")
+    if not expected_pw:
+        return JSONResponse(
+            {"error": "Owner login is not configured (set AKSHAY_PASSWORD in environment)."},
+            status_code=503,
+        )
+    try:
+        body = await _parse_json_dict(request)
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON request body."}, status_code=400)
+
+    username = str(body.get("username", "")).strip().lower()
+    password = str(body.get("password", ""))
+    user_ok = hmac.compare_digest(username.encode("utf-8"), b"akshay")
+    pw_ok = hmac.compare_digest(
+        hashlib.sha256(password.encode("utf-8")).digest(),
+        hashlib.sha256(expected_pw.encode("utf-8")).digest(),
+    )
+    if not (user_ok and pw_ok):
+        _audit_logger().log(
+            user=username or "unknown",
+            role="Owner",
+            dialect="auth",
+            status="rejected",
+            original_query="OWNER_LOGIN_FAILED",
+            rewritten_query=None,
+            tables=[],
+            row_count=0,
+            latency_ms=0.0,
+        )
+        return JSONResponse({"error": "Invalid credentials. Access restricted to akshay."}, status_code=401)
+
+    token = issue_jwt(username="akshay", role="Owner")
+    _audit_logger().log(
+        user="akshay",
+        role="Owner",
+        dialect="auth",
+        status="allowed",
+        original_query="OWNER_LOGIN_SUCCESS",
+        rewritten_query=None,
+        tables=[],
+        row_count=0,
+        latency_ms=0.0,
+    )
+    return JSONResponse({"access_token": token, "token_type": "bearer", "username": "akshay", "role": "Owner"})
+
+
+async def akshay_verify_endpoint(request: Request) -> JSONResponse:
+    """Verify an active 'akshay' Owner HS256 JWT."""
+    claims, err = _authenticate_bearer(request)
+    if err is not None or claims is None:
+        return err  # type: ignore[return-value]
+    if str(claims.get("sub", "")) != "akshay":
+        return JSONResponse({"error": "Forbidden: only akshay is authorized."}, status_code=403)
+    return JSONResponse({"authenticated": True, "username": "akshay", "role": claims.get("role")})
 
 
 async def break_glass_endpoint(request: Request) -> JSONResponse:
@@ -388,7 +449,7 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
 class _RateLimitAndBodySizeMiddleware(BaseHTTPMiddleware):
     """Per-IP sliding-window rate limiter and request body size guard."""
 
-    _SENSITIVE_PREFIXES = ("/auth/login", "/break-glass", "/agents/run", "/leak-score")
+    _SENSITIVE_PREFIXES = ("/auth/login", "/auth/akshay", "/break-glass", "/agents/run", "/leak-score")
     _API_PREFIXES = (
         "/api",
         "/auth/",
@@ -466,6 +527,8 @@ async def local_policy_endpoint(_request: Request) -> JSONResponse:
 _API_ROUTES = [
     Route("/health", health, methods=["GET"]),
     Route("/auth/login", login_endpoint, methods=["POST"]),
+    Route("/auth/akshay", akshay_login_endpoint, methods=["POST"]),
+    Route("/auth/akshay/verify", akshay_verify_endpoint, methods=["GET"]),
     Route("/break-glass", break_glass_endpoint, methods=["POST"]),
     Route("/break-glass/revoke", break_glass_revoke_endpoint, methods=["POST"]),
     Route("/query", query_endpoint, methods=["POST"]),

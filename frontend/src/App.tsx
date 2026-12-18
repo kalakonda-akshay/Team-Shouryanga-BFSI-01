@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { LogOut } from 'lucide-react'
 import { SessionProvider } from './context/Session'
 import { Sidebar, type ViewId } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { ToastProvider } from './components/Toast'
+import { LoginPage } from './components/LoginPage'
+import { api } from './lib/api'
 import { QueryView } from './views/QueryView'
 import { HackView } from './views/HackView'
 import { CatalogView } from './views/CatalogView'
@@ -18,9 +21,22 @@ const TITLES: Record<ViewId, [string, string]> = {
 }
 
 export default function App() {
+  const [ownerToken, setOwnerToken] = useState<string | null>(null)
   const [view, setView] = useState<ViewId>('query')
   const [nav, setNav] = useState(false)
   const [title, sub] = TITLES[view]
+
+  useEffect(() => {
+    if (!ownerToken) return
+    api.akshayVerify(ownerToken).then((r) => {
+      if (!r.ok) setOwnerToken(null)
+    })
+  }, [ownerToken])
+
+  if (!ownerToken) {
+    return <LoginPage onSuccess={(tok) => setOwnerToken(tok)} />
+  }
+
   return (
     <SessionProvider>
       <ToastProvider>
@@ -30,9 +46,18 @@ export default function App() {
             <TopBar onMenu={() => setNav(true)} />
             <main className="flex-1 overflow-y-auto">
               <div className="mx-auto max-w-[1680px] px-4 py-4 lg:px-6">
-                <div className="mb-4 border-b border-slate-200 pb-3">
-                  <h1 className="text-[17px] font-semibold tracking-[-0.01em] text-slate-900">{title}</h1>
-                  <p className="mt-0.5 max-w-3xl text-[12.5px] text-slate-500">{sub}</p>
+                <div className="mb-4 flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                  <div>
+                    <h1 className="text-[17px] font-semibold tracking-[-0.01em] text-slate-900">{title}</h1>
+                    <p className="mt-0.5 max-w-3xl text-[12.5px] text-slate-500">{sub}</p>
+                  </div>
+                  <button
+                    onClick={() => setOwnerToken(null)}
+                    className="btn-ghost shrink-0 !py-1 !text-[11.5px]"
+                    title="Sign out of akshay session"
+                  >
+                    <LogOut className="h-3.5 w-3.5" /> Sign out (akshay)
+                  </button>
                 </div>
                 <div key={view} className="animate-fade-up">
                   {view === 'query' && <QueryView />}

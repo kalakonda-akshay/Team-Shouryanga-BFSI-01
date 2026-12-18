@@ -9,6 +9,8 @@ services:
         generateValue: true
       - key: JWT_SECRET
         generateValue: true
+      - key: AKSHAY_PASSWORD
+        sync: false
       - key: SQLITE_DB_PATH
         value: demo_data/saffron_bank.db
       - key: AUDIT_LOG_PATH
@@ -24,6 +26,8 @@ services:
         generateValue: true
       - key: JWT_SECRET
         generateValue: true
+      - key: AKSHAY_PASSWORD
+        sync: false
       - key: SQLITE_DB_PATH
         value: demo_data/saffron_bank.db
       - key: AUDIT_LOG_PATH

@@ -234,3 +234,60 @@ def test_api_new_governance_endpoints(
     assert agents_resp.status_code == 200
     agents_data = json.loads(agents_resp.body)
     assert len(agents_data["agents"]) == 4
+
+
+def test_api_akshay_owner_login(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import app.api as api_mod
+
+    monkeypatch.setenv("AUDIT_LOG_PATH", str(tmp_path / "akshay_audit.jsonl"))
+
+    # Missing AKSHAY_PASSWORD fails closed with 503
+    monkeypatch.delenv("AKSHAY_PASSWORD", raising=False)
+    unconf = asyncio.run(
+        api_mod.akshay_login_endpoint(_FakeRequest({"username": "akshay", "password": "x"}))
+    )
+    assert unconf.status_code == 503
+
+    monkeypatch.setenv("AKSHAY_PASSWORD", "test_akshay_secret_99")
+
+    # Wrong username rejected (401)
+    bad_user = asyncio.run(
+        api_mod.akshay_login_endpoint(
+            _FakeRequest({"username": "admin_anita", "password": "test_akshay_secret_99"})
+        )
+    )
+    assert bad_user.status_code == 401
+
+    # Wrong password rejected (401)
+    bad_pw = asyncio.run(
+        api_mod.akshay_login_endpoint(_FakeRequest({"username": "akshay", "password": "wrong"}))
+    )
+    assert bad_pw.status_code == 401
+
+    # Valid akshay credentials issue real HS256 JWT
+    ok = asyncio.run(
+        api_mod.akshay_login_endpoint(
+            _FakeRequest({"username": "akshay", "password": "test_akshay_secret_99"})
+        )
+    )
+    assert ok.status_code == 200
+    tok = json.loads(ok.body)["access_token"]
+
+    ver = asyncio.run(
+        api_mod.akshay_verify_endpoint(_FakeRequest(headers={"Authorization": f"Bearer {tok}"}))
+    )
+    assert ver.status_code == 200
+    assert json.loads(ver.body)["username"] == "akshay"
+
+    # Other users' JWTs are forbidden on /auth/akshay/verify (403)
+    other_tok = json.loads(
+        asyncio.run(login_endpoint(_FakeRequest({"username": "support_ravi"}))).body
+    )["access_token"]
+    forbid = asyncio.run(
+        api_mod.akshay_verify_endpoint(
+            _FakeRequest(headers={"Authorization": f"Bearer {other_tok}"})
+        )
+    )
+    assert forbid.status_code == 403

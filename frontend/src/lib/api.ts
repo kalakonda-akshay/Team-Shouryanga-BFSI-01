@@ -35,6 +35,13 @@ async function call<T>(
 
 export const api = {
   health: () => call<{ status: string; service: string }>('/health'),
+  akshayLogin: (username: string, password: string) =>
+    call<{ access_token: string; token_type: string; username: string; role: string }>('/auth/akshay', {
+      method: 'POST',
+      body: { username, password },
+    }),
+  akshayVerify: (token: string) =>
+    call<{ authenticated: boolean; username: string; role: string }>('/auth/akshay/verify', { token }),
   login: (username: string, branch?: string) =>
     call<LoginResponse>('/auth/login', { method: 'POST', body: { username, branch: branch || null } }),
   query: (token: string, sql: string, backend: Backend, branch?: string) =>
