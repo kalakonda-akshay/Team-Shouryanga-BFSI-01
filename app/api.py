@@ -8,6 +8,9 @@ from typing import Any
 
 from dotenv import load_dotenv
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -30,7 +33,18 @@ CATALOG_PATH = Path("config/catalog.yaml")
 POLICY_PATH = Path("config/policy.yaml")
 
 
+MAX_SQL_LENGTH = 10_000
+ALLOWED_BACKENDS = frozenset({"sqlite", "postgres", "mysql"})
+
+
+def _validate_backend(backend: str) -> str:
+    if backend not in ALLOWED_BACKENDS:
+        raise ValueError(f"Unsupported backend '{backend}'. Allowed: {sorted(ALLOWED_BACKENDS)}.")
+    return backend
+
+
 def _get_adapter(backend: str):
+    _validate_backend(backend)
     if backend == "sqlite":
         return SQLiteAdapter(os.environ.get("SQLITE_DB_PATH", DEFAULT_SQLITE_PATH))
     if backend == "postgres":
@@ -82,7 +96,14 @@ async def break_glass_endpoint(request: Request) -> JSONResponse:
     user = str(claims["sub"])
     ticket_id = str(body.get("ticket_id", "")).strip()
     reason = str(body.get("reason", "")).strip()
-    ttl = int(body.get("ttl_minutes", 15))
+    try:
+        ttl = int(body.get("ttl_minutes", 15))
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "ttl_minutes must be an integer."}, status_code=400)
+    if not (1 <= ttl <= 60):
+        return JSONResponse({"error": "ttl_minutes must be between 1 and 60."}, status_code=400)
+    if len(ticket_id) > 64 or len(reason) > 500:
+        return JSONResponse({"error": "ticket_id or reason exceeds maximum length."}, status_code=400)
     try:
         rec = BreakGlassStore().grant(user=user, ticket_id=ticket_id, reason=reason, ttl_minutes=ttl)
         _audit_logger().log(
@@ -115,7 +136,16 @@ async def query_endpoint(request: Request) -> JSONResponse:
 
     body: dict[str, Any] = await request.json()
     sql = str(body.get("sql", ""))
+    if not sql.strip() or len(sql) > MAX_SQL_LENGTH:
+        return JSONResponse(
+            {"error": f"SQL must be non-empty and at most {MAX_SQL_LENGTH} characters."},
+            status_code=400,
+        )
     backend = str(body.get("backend", "sqlite"))
+    try:
+        _validate_backend(backend)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     user = str(claims["sub"])
     role = str(claims["role"])
     branch = claims.get("branch") or body.get("branch")
@@ -151,6 +181,10 @@ async def query_endpoint(request: Request) -> JSONResponse:
 async def catalog_endpoint(request: Request) -> JSONResponse:
     """Return the current tag catalog and any unscanned-column alarms."""
     backend = request.query_params.get("backend", "sqlite")
+    try:
+        _validate_backend(backend)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     cat = load_catalog(CATALOG_PATH)
     adapter = _get_adapter(backend)
     try:
@@ -168,7 +202,13 @@ async def audit_verify_endpoint(_request: Request) -> JSONResponse:
 async def leak_score_endpoint(request: Request) -> JSONResponse:
     """Run automated leak-score check across all catalog tables."""
     backend = request.query_params.get("backend", "sqlite")
-    limit = int(request.query_params.get("limit", "10"))
+    try:
+        _validate_backend(backend)
+        limit = int(request.query_params.get("limit", "10"))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    if not (1 <= limit <= 100):
+        return JSONResponse({"error": "limit must be between 1 and 100."}, status_code=400)
     adapter = _get_adapter(backend)
     try:
         report = compute_leak_score(
@@ -183,7 +223,32 @@ async def leak_score_endpoint(request: Request) -> JSONResponse:
         adapter.close()
 
 
+class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+
+_ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:8501,http://127.0.0.1:8501").split(",")
+    if o.strip()
+]
+
 app = Starlette(
+    debug=False,
+    middleware=[
+        Middleware(
+            CORSMiddleware,
+            allow_origins=_ALLOWED_ORIGINS,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type"],
+        ),
+        Middleware(_SecurityHeadersMiddleware),
+    ],
     routes=[
         Route("/health", health, methods=["GET"]),
         Route("/auth/login", login_endpoint, methods=["POST"]),
@@ -192,5 +257,5 @@ app = Starlette(
         Route("/catalog", catalog_endpoint, methods=["GET"]),
         Route("/audit/verify", audit_verify_endpoint, methods=["GET"]),
         Route("/leak-score", leak_score_endpoint, methods=["GET"]),
-    ]
+    ],
 )

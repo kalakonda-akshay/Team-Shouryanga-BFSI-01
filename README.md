@@ -65,8 +65,40 @@ Load `sql/postgres/01_schema.sql` and `sql/postgres/02_data.sql` into PostgreSQL
 - **Median Query Latency (20-row 3-table join, SQLite)**:
   - `Admin`: `2.50 ms` | `Support`: `261.84 ms` | `Analyst`: `1001.47 ms`
 
+## Environment Variables
+
+| Variable | Required | Default / Example | Purpose |
+| --- | --- | --- | --- |
+| `MASKING_SALT` | Yes | *(set in `.env`)* | Secret key for HMAC-SHA256 hashing; gateway refuses to start if unset |
+| `JWT_SECRET` | Optional | Derived from `MASKING_SALT` | Signing key for HS256 API/dashboard JWTs |
+| `SQLITE_DB_PATH` | Yes (SQLite) | `B1_Smart_Data_Masking_PII (1)/.../saffron_bank.db` | Path to read-only SQLite database |
+| `POSTGRES_DSN` | Yes (Postgres) | `postgresql://postgres:postgres@127.0.0.1:5432/saffron_bank` | PostgreSQL connection URI |
+| `AUDIT_LOG_PATH` | Optional | `audit_logs/audit.jsonl` | Path to hash-chained JSONL audit log |
+| `ALLOWED_ORIGINS` | Optional | `http://localhost:8501,http://127.0.0.1:8501` | Comma-separated CORS allow-list for REST API |
+
 ## Known Limits
 
-- **Join subquery materialization**: Wrapping base tables in masked subqueries prevents SQLite from pushing join/limit plans into raw indexes on non-Admin multi-table joins (~2.5 s on the 3-table Analyst join).
-- **Unlabelled non-pattern columns**: Without column names, generic dates (`YYYY-MM-DD`), 2-word names, and plain floats cannot be reliably distinguished from non-PII dates/cities/rates by regex alone (reflected in the 75% unseen-schema recall).
+- **Join subquery materialization**: Wrapping base tables in masked subqueries prevents SQLite from pushing join/limit plans into raw indexes on non-Admin multi-table joins (~1.0 s on the 3-table Analyst join).
+- **Unlabelled non-pattern columns**: Opaque-header heuristics (`col_*`, `f*`) require consistent sample patterns; generic non-opaque unlabelled text without cues falls back to `NONE` (unless unscanned, which fails closed to `[REDACTED]`).
 - **Regex free-text scrubbing**: `mask_scrub` scrubs structured PII patterns, signatures, holder phrases, addresses with pincodes, and JSON PII keys; arbitrary prose names without context cues are not NER-redacted.
+
+## AI Model & API Usage
+
+**No AI/LLM models or external APIs are used inside the product.** All PII scanning, SQL AST parsing/rewriting, masking, hashing, and auditing execute deterministically and locally to guarantee zero external data leakage.
+
+## Pre-Built Libraries & Data Pack Used
+
+- **Provided Data Pack**: Saffron Bank Ltd (`B1_Smart_Data_Masking_PII`) synthetic BFSI dataset (schema, CSVs, and `users.csv`).
+- **Libraries**: `sqlglot` (MIT), `streamlit` (Apache-2.0), `starlette` (BSD-3-Clause), `uvicorn` (BSD-3-Clause), `psycopg` (LGPL-3.0), `pyyaml` (MIT), `pandas` (BSD-3-Clause), `pytest` (MIT), `python-dotenv` (BSD-3-Clause).
+
+## Relevant Licenses
+
+All third-party dependencies use permissive/LGPL open-source licenses listed above. The project source code in this repository is provided for the ZENITH 2K26 BFSI-01 hackathon evaluation.
+
+## AI Assistance Disclosure
+
+AI coding assistants were used during development for scaffolding, refactoring, test generation, and documentation review. All architecture decisions, security rules, masking policies, and verification runs were reviewed and validated by the team.
+
+## Originality Declaration
+
+The masking gateway, scanner rules, policy engine, AST rewriter, leak-score checker, hash-chained audit logger, CLI, REST API, and Streamlit dashboard were built by **Team Shouryanga** for **ZENITH 2K26 (BFSI-01)** on top of the organizers' provided Saffron Bank dataset and standard open-source Python libraries.

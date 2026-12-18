@@ -9,7 +9,14 @@ from typing import Any
 
 import pytest
 
-from app.api import audit_verify_endpoint, health, leak_score_endpoint, login_endpoint, query_endpoint
+from app.api import (
+    audit_verify_endpoint,
+    break_glass_endpoint,
+    health,
+    leak_score_endpoint,
+    login_endpoint,
+    query_endpoint,
+)
 
 
 class _FakeRequest:
@@ -82,3 +89,37 @@ def test_api_health_and_query_masking_and_rejection(
     # Leak score via API is 0 leaks
     leak_resp = asyncio.run(leak_score_endpoint(_FakeRequest(query_params={"limit": "5"})))
     assert json.loads(leak_resp.body)["leaked_cells"] == 0
+
+    # Input bounds validation: invalid backend, oversized SQL, out-of-range TTL / limit
+    bad_backend = asyncio.run(
+        query_endpoint(
+            _FakeRequest(
+                {"sql": "SELECT branch_code FROM branches LIMIT 1", "backend": "oracle"},
+                headers={"Authorization": f"Bearer {sup_tok}"},
+            )
+        )
+    )
+    assert bad_backend.status_code == 400
+
+    too_long = asyncio.run(
+        query_endpoint(
+            _FakeRequest(
+                {"sql": "SELECT " + ("1," * 6000) + "1"},
+                headers={"Authorization": f"Bearer {sup_tok}"},
+            )
+        )
+    )
+    assert too_long.status_code == 400
+
+    bad_ttl = asyncio.run(
+        break_glass_endpoint(
+            _FakeRequest(
+                {"ticket_id": "INC-1", "reason": "test", "ttl_minutes": 999},
+                headers={"Authorization": f"Bearer {sup_tok}"},
+            )
+        )
+    )
+    assert bad_ttl.status_code == 400
+
+    bad_limit = asyncio.run(leak_score_endpoint(_FakeRequest(query_params={"limit": "500"})))
+    assert bad_limit.status_code == 400
