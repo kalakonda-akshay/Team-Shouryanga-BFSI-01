@@ -7,6 +7,8 @@ services:
     envVars:
       - key: MASKING_SALT
         generateValue: true
+      - key: JWT_SECRET
+        generateValue: true
       - key: SQLITE_DB_PATH
         value: demo_data/saffron_bank.db
       - key: AUDIT_LOG_PATH
@@ -19,6 +21,8 @@ services:
     dockerCommand: uvicorn app.api:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: MASKING_SALT
+        generateValue: true
+      - key: JWT_SECRET
         generateValue: true
       - key: SQLITE_DB_PATH
         value: demo_data/saffron_bank.db

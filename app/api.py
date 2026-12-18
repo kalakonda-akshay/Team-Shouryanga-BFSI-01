@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
+import time
+from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
@@ -39,13 +42,35 @@ FRONTEND_DIST_DIR = Path("frontend/dist")
 
 
 MAX_SQL_LENGTH = 10_000
+MAX_JSON_BODY_BYTES = 65_536
 ALLOWED_BACKENDS = frozenset({"sqlite", "postgres", "mysql"})
+_BRANCH_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 
 def _validate_backend(backend: str) -> str:
     if backend not in ALLOWED_BACKENDS:
         raise ValueError(f"Unsupported backend '{backend}'. Allowed: {sorted(ALLOWED_BACKENDS)}.")
     return backend
+
+
+def _validate_branch(branch: Any) -> str | None:
+    """Validate optional branch scope identifier to prevent malformed scope injection."""
+    if branch is None:
+        return None
+    val = str(branch).strip()
+    if not val:
+        return None
+    if not _BRANCH_RE.match(val):
+        raise ValueError("branch must be 1-32 alphanumeric, underscore, or hyphen characters.")
+    return val
+
+
+async def _parse_json_dict(request: Request) -> dict[str, Any]:
+    """Parse JSON request body safely, ensuring it is a JSON object."""
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise ValueError("Request body must be a JSON object.")
+    return body
 
 
 def _get_adapter(backend: str):
@@ -77,9 +102,12 @@ async def health(_request: Request) -> JSONResponse:
 
 async def login_endpoint(request: Request) -> JSONResponse:
     """Issue an HS256 JWT for a valid user from users.csv."""
-    body: dict[str, Any] = await request.json()
+    try:
+        body = await _parse_json_dict(request)
+        branch = _validate_branch(body.get("branch"))
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON request body or branch parameter."}, status_code=400)
     username = str(body.get("username", "")).strip()
-    branch = body.get("branch")
     users = load_users()
     if username not in users:
         return JSONResponse({"error": "Unknown user."}, status_code=401)
@@ -99,7 +127,10 @@ async def break_glass_endpoint(request: Request) -> JSONResponse:
     except AuthError as exc:
         return JSONResponse({"error": str(exc)}, status_code=401)
 
-    body: dict[str, Any] = await request.json()
+    try:
+        body = await _parse_json_dict(request)
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON request body."}, status_code=400)
     user = str(claims["sub"])
     ticket_id = str(body.get("ticket_id", "")).strip()
     reason = str(body.get("reason", "")).strip()
@@ -141,7 +172,10 @@ async def query_endpoint(request: Request) -> JSONResponse:
     except AuthError as exc:
         return JSONResponse({"error": str(exc)}, status_code=401)
 
-    body: dict[str, Any] = await request.json()
+    try:
+        body = await _parse_json_dict(request)
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON request body."}, status_code=400)
     sql = str(body.get("sql", ""))
     if not sql.strip() or len(sql) > MAX_SQL_LENGTH:
         return JSONResponse(
@@ -151,14 +185,15 @@ async def query_endpoint(request: Request) -> JSONResponse:
     backend = str(body.get("backend", "sqlite"))
     try:
         _validate_backend(backend)
+        raw_branch = claims.get("branch") or body.get("branch")
+        branch = _validate_branch(raw_branch)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     user = str(claims["sub"])
     role = str(claims["role"])
-    branch = claims.get("branch") or body.get("branch")
 
     role = BreakGlassStore().effective_role(user, role)
-    row_filter = {"branch": str(branch)} if branch else None
+    row_filter = {"branch": branch} if branch else None
 
     adapter = _get_adapter(backend)
     try:
@@ -260,7 +295,82 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Cache-Control"] = "no-store"
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = (
+            "geolocation=(), microphone=(), camera=(), payment=(), usb=()"
+        )
+        response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; "
+            "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        )
         return response
+
+
+class _RateLimitAndBodySizeMiddleware(BaseHTTPMiddleware):
+    """Per-IP sliding-window rate limiter and request body size guard."""
+
+    _SENSITIVE_PREFIXES = ("/auth/login", "/break-glass", "/agents/run", "/leak-score")
+    _API_PREFIXES = (
+        "/api",
+        "/auth/",
+        "/break-glass",
+        "/query",
+        "/catalog",
+        "/audit/",
+        "/leak-score",
+        "/agents/",
+        "/local/",
+    )
+
+    def __init__(self, app, window_seconds: int = 60, general_limit: int = 120, sensitive_limit: int = 20):
+        super().__init__(app)
+        self._window = window_seconds
+        self._general_limit = general_limit
+        self._sensitive_limit = sensitive_limit
+        self._hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+
+    async def dispatch(self, request: Request, call_next):
+        content_len = request.headers.get("content-length")
+        if content_len:
+            try:
+                if int(content_len) > MAX_JSON_BODY_BYTES:
+                    return JSONResponse({"error": "Request payload too large."}, status_code=413)
+            except ValueError:
+                return JSONResponse({"error": "Invalid Content-Length header."}, status_code=400)
+
+        path = request.url.path
+        normalized = path[4:] if path.startswith("/api") else path
+        if path != "/health" and normalized != "/health" and path.startswith(self._API_PREFIXES):
+            client_ip = (
+                request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+                or (request.client.host if request.client else "unknown")
+            )
+            is_sensitive = normalized.startswith(self._SENSITIVE_PREFIXES)
+            bucket_name = "sensitive" if is_sensitive else "general"
+            limit = self._sensitive_limit if is_sensitive else self._general_limit
+            key = (client_ip, bucket_name)
+            now = time.monotonic()
+            q = self._hits[key]
+            cutoff = now - self._window
+            while q and q[0] < cutoff:
+                q.popleft()
+            if len(q) >= limit:
+                return JSONResponse(
+                    {"error": "Rate limit exceeded. Try again shortly."},
+                    status_code=429,
+                    headers={"Retry-After": str(self._window)},
+                )
+            q.append(now)
+
+        return await call_next(request)
+
+
+async def _unhandled_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    """Return a generic error without leaking stack traces or internal paths."""
+    return JSONResponse({"error": "Internal server error."}, status_code=500)
 
 
 _ALLOWED_ORIGINS = [
@@ -305,7 +415,9 @@ app = Starlette(
             allow_methods=["GET", "POST"],
             allow_headers=["Authorization", "Content-Type"],
         ),
+        Middleware(_RateLimitAndBodySizeMiddleware),
         Middleware(_SecurityHeadersMiddleware),
     ],
     routes=_ROUTES,
+    exception_handlers={Exception: _unhandled_exception_handler},
 )

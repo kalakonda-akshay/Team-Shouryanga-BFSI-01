@@ -123,3 +123,59 @@ def test_api_health_and_query_masking_and_rejection(
 
     bad_limit = asyncio.run(leak_score_endpoint(_FakeRequest(query_params={"limit": "500"})))
     assert bad_limit.status_code == 400
+
+
+def test_api_security_hardening() -> None:
+    from types import SimpleNamespace
+    from starlette.responses import JSONResponse
+
+    from app.api import _RateLimitAndBodySizeMiddleware, _SecurityHeadersMiddleware
+
+    # Malformed JSON returns 400 instead of 500
+    class _BadJsonRequest(_FakeRequest):
+        async def json(self) -> dict[str, Any]:
+            raise json.JSONDecodeError("bad", "{not-json", 0)
+
+    bad_json = asyncio.run(login_endpoint(_BadJsonRequest()))
+    assert bad_json.status_code == 400
+
+    # Branch scope injection attempt is rejected with 400
+    bad_branch = asyncio.run(
+        login_endpoint(_FakeRequest({"username": "support_ravi", "branch": "BR001' OR '1'='1"}))
+    )
+    assert bad_branch.status_code == 400
+
+    # OWASP security headers present on middleware responses
+    sec_mw = _SecurityHeadersMiddleware(app=lambda s, r, se: None)
+
+    async def _ok_next(_req: Any) -> JSONResponse:
+        return JSONResponse({"ok": True})
+
+    sec_resp = asyncio.run(sec_mw.dispatch(_FakeRequest(), _ok_next))
+    assert sec_resp.headers.get("x-content-type-options") == "nosniff"
+    assert sec_resp.headers.get("x-frame-options") == "DENY"
+    assert sec_resp.headers.get("cache-control") == "no-store"
+    assert "max-age=31536000" in sec_resp.headers.get("strict-transport-security", "")
+    assert "default-src 'self'" in sec_resp.headers.get("content-security-policy", "")
+    assert sec_resp.headers.get("referrer-policy") == "no-referrer"
+    assert "geolocation=()" in sec_resp.headers.get("permissions-policy", "")
+
+    # Oversized payload (> 64 KB) rejected with 413
+    rl_mw = _RateLimitAndBodySizeMiddleware(app=lambda s, r, se: None)
+    oversized_req = SimpleNamespace(
+        headers={"content-length": "999999"},
+        url=SimpleNamespace(path="/auth/login"),
+        client=SimpleNamespace(host="203.0.113.10"),
+    )
+    oversized_resp = asyncio.run(rl_mw.dispatch(oversized_req, _ok_next))
+    assert oversized_resp.status_code == 413
+
+    # Sensitive endpoint rate limiting triggers 429 after 20 requests
+    rl_req = SimpleNamespace(
+        headers={"x-forwarded-for": "203.0.113.99"},
+        url=SimpleNamespace(path="/auth/login"),
+        client=SimpleNamespace(host="203.0.113.99"),
+    )
+    statuses = [asyncio.run(rl_mw.dispatch(rl_req, _ok_next)).status_code for _ in range(22)]
+    assert statuses.count(200) == 20
+    assert statuses.count(429) == 2
