@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 
 from adapters.base import DatabaseAdapter
 from adapters.sqlite_adapter import SQLiteAdapter
+from agents.orchestrator import AgentOrchestrator
 from audit.logger import AuditLogger
 from engine.gateway import MaskingGateway
 from engine.leak_check import compute_leak_score
@@ -68,6 +69,12 @@ def main(argv: list[str] | None = None) -> int:
     leak_p.add_argument("--limit", type=int, default=20)
     leak_p.add_argument("--catalog", default="config/catalog.yaml")
     leak_p.add_argument("--policy", default="config/policy.yaml")
+
+    agents_p = sub.add_parser("agents", help="Run all 4 governance, red-team, audit, and steward agents")
+    agents_p.add_argument("--backend", choices=["sqlite", "postgres"], default="sqlite")
+    agents_p.add_argument("--limit", type=int, default=10)
+    agents_p.add_argument("--catalog", default="config/catalog.yaml")
+    agents_p.add_argument("--policy", default="config/policy.yaml")
 
     args = parser.parse_args(argv)
     load_dotenv()
@@ -133,6 +140,21 @@ def main(argv: list[str] | None = None) -> int:
                     f"  {row['table']:25s} sensitive_cols={row['sensitive_cols']:2d} "
                     f"checked={row['cells_checked']:4d} leaks={row['leaked_cells']}"
                 )
+        finally:
+            adapter.close()
+        return 0
+
+    if args.command == "agents":
+        adapter = get_adapter(args.backend)
+        try:
+            catalog = load_catalog(args.catalog)
+            policy = load_policy(args.policy)
+            res = AgentOrchestrator(
+                adapter, catalog, policy, AuditLogger(audit_path), sample_limit=args.limit
+            ).run_all()
+            print(f"Agent Orchestrator ({args.backend}): overall_status={res['overall_status'].upper()}")
+            for rep in res["agents"]:
+                print(f"  [{rep['status'].upper():7s}] {rep['agent_name']}: {rep['summary']}")
         finally:
             adapter.close()
         return 0

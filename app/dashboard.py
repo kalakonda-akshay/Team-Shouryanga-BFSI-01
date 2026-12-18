@@ -16,6 +16,7 @@ import yaml
 from dotenv import load_dotenv
 
 from adapters.sqlite_adapter import SQLiteAdapter
+from agents.orchestrator import AgentOrchestrator
 from audit.logger import AuditLogger
 from engine.gateway import MaskingGateway, find_unscanned_columns
 from engine.leak_check import compute_leak_score
@@ -140,8 +141,8 @@ def main() -> None:
         except Exception:
             pass
 
-    tab_query, tab_hack, tab_catalog, tab_leak, tab_audit = st.tabs(
-        ["Query & Role Comparison", "Try to Hack It", "Tag Catalog", "Leak Score", "Audit Log"]
+    tab_query, tab_hack, tab_catalog, tab_leak, tab_agents, tab_audit = st.tabs(
+        ["Query & Role Comparison", "Try to Hack It", "Tag Catalog", "Leak Score", "Agents", "Audit Log"]
     )
 
     with tab_query:
@@ -333,6 +334,36 @@ def main() -> None:
                     adapter.close()
             except Exception as exc:
                 st.error(f"Leak score error: {exc}")
+
+    with tab_agents:
+        st.subheader("Autonomous Governance & Security Agents")
+        st.caption(
+            "Live SQL masking stays 100% deterministic; these 4 agents continuously monitor drift, "
+            "policy coverage, adversarial leaks, and audit integrity."
+        )
+        if st.button("Run All 4 Agents", type="primary"):
+            try:
+                adapter = _get_adapter(backend)
+                try:
+                    res = AgentOrchestrator(
+                        adapter,
+                        load_catalog(CATALOG_PATH),
+                        load_policy(POLICY_PATH),
+                        AuditLogger(AUDIT_PATH),
+                        sample_limit=10,
+                    ).run_all()
+                    st.info(f"Overall Agent Status: **{res['overall_status'].upper()}**")
+                    for rep in res["agents"]:
+                        if rep["status"] == "ok":
+                            st.success(f"**{rep['agent_name']}** — {rep['summary']}")
+                        elif rep["status"] == "warning":
+                            st.warning(f"**{rep['agent_name']}** — {rep['summary']}")
+                        else:
+                            st.error(f"**{rep['agent_name']}** — {rep['summary']}")
+                finally:
+                    adapter.close()
+            except Exception as exc:
+                st.error(f"Agent run failed: {exc}")
 
     with tab_audit:
         audit_logger = AuditLogger(AUDIT_PATH)

@@ -16,6 +16,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from adapters.sqlite_adapter import SQLiteAdapter
+from agents.orchestrator import AgentOrchestrator
 from audit.logger import AuditLogger
 from engine.gateway import MaskingGateway, find_unscanned_columns
 from engine.leak_check import compute_leak_score
@@ -223,6 +224,30 @@ async def leak_score_endpoint(request: Request) -> JSONResponse:
         adapter.close()
 
 
+async def agents_run_endpoint(request: Request) -> JSONResponse:
+    """Run all 4 autonomous governance, red-team, audit, and steward agents."""
+    backend = request.query_params.get("backend", "sqlite")
+    try:
+        _validate_backend(backend)
+        limit = int(request.query_params.get("limit", "10"))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    if not (1 <= limit <= 100):
+        return JSONResponse({"error": "limit must be between 1 and 100."}, status_code=400)
+    adapter = _get_adapter(backend)
+    try:
+        res = AgentOrchestrator(
+            adapter,
+            load_catalog(CATALOG_PATH),
+            load_policy(POLICY_PATH),
+            _audit_logger(),
+            sample_limit=limit,
+        ).run_all()
+        return JSONResponse(res)
+    finally:
+        adapter.close()
+
+
 class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
@@ -257,5 +282,6 @@ app = Starlette(
         Route("/catalog", catalog_endpoint, methods=["GET"]),
         Route("/audit/verify", audit_verify_endpoint, methods=["GET"]),
         Route("/leak-score", leak_score_endpoint, methods=["GET"]),
+        Route("/agents/run", agents_run_endpoint, methods=["GET"]),
     ],
 )
