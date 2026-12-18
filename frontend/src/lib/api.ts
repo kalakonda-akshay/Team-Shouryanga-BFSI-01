@@ -1,0 +1,49 @@
+import type {
+  AuditVerify, Backend, BreakGlassRecord, CatalogResponse, LeakReport,
+  LoginResponse, Outcome, PolicyDoc, QueryResponse,
+} from './types'
+
+/** Defaults to the Vite dev proxy (/api -> http://127.0.0.1:8000). Override with VITE_API_BASE. */
+export const API_BASE: string = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api'
+export const API_DISPLAY = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://127.0.0.1:8000'
+
+async function call<T>(
+  path: string,
+  opts: { method?: 'GET' | 'POST'; token?: string | null; body?: unknown; base?: string } = {},
+): Promise<Outcome<T>> {
+  const headers: Record<string, string> = {}
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (opts.token) headers['Authorization'] = `Bearer ${opts.token}`
+  try {
+    const res = await fetch(`${opts.base ?? API_BASE}${path}`, {
+      method: opts.method ?? 'GET',
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    })
+    const text = await res.text()
+    let json: unknown = null
+    try { json = text ? JSON.parse(text) : null } catch { /* non-JSON error body */ }
+    if (!res.ok) {
+      const msg = (json as { error?: string } | null)?.error
+      return { ok: false, status: res.status, error: msg ?? `Gateway returned HTTP ${res.status}${text ? '' : ' (empty body)'}` }
+    }
+    return { ok: true, data: json as T }
+  } catch (e) {
+    return { ok: false, status: 0, error: `Cannot reach API at ${API_DISPLAY} — is uvicorn running? (${(e as Error).message})` }
+  }
+}
+
+export const api = {
+  health: () => call<{ status: string; service: string }>('/health'),
+  login: (username: string, branch?: string) =>
+    call<LoginResponse>('/auth/login', { method: 'POST', body: { username, branch: branch || null } }),
+  query: (token: string, sql: string, backend: Backend, branch?: string) =>
+    call<QueryResponse>('/query', { method: 'POST', token, body: { sql, backend, ...(branch ? { branch } : {}) } }),
+  breakGlass: (token: string, body: { ticket_id: string; reason: string; ttl_minutes: number }) =>
+    call<BreakGlassRecord>('/break-glass', { method: 'POST', token, body }),
+  catalog: (backend: Backend) => call<CatalogResponse>(`/catalog?backend=${backend}`),
+  leakScore: (backend: Backend, limit: number) => call<LeakReport>(`/leak-score?backend=${backend}&limit=${limit}`),
+  auditVerify: () => call<AuditVerify>('/audit/verify'),
+  /** Served by the Vite server from the real ../config/policy.yaml (the REST API does not expose it). */
+  policy: () => call<PolicyDoc>('/local/policy', { base: '' }),
+}

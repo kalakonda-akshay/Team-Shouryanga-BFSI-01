@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-slate-50 text-slate-800 antialiased;
+    font-family: 'Inter Variable', Inter, system-ui, sans-serif;
+    font-feature-settings: 'cv11', 'ss03';
+    font-size: 13px;
+  }
+  ::selection { background: #F8DFAE; }
+  * { scrollbar-width: thin; scrollbar-color: #CCD3DD transparent; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  }
+}
+
+@layer components {
+  .tnum { font-variant-numeric: tabular-nums; }
+  /* Panels are flat: hairline border, no shadow, tight radius */
+  .card { @apply bg-white border border-slate-200 rounded-lg; }
+  .label { @apply text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500; }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded px-3 py-1.5 text-[12.5px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:translate-y-px disabled:opacity-45 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-saffron-500/50 focus-visible:ring-offset-1; }
+  .btn-primary { @apply btn bg-saffron-500 text-navy-950 font-semibold hover:bg-saffron-400; }
+  .btn-dark { @apply btn bg-navy-900 text-white hover:bg-navy-700; }
+  .btn-ghost { @apply btn bg-white text-slate-700 border border-slate-200 hover:border-slate-300 hover:bg-slate-50; }
+  .input { @apply w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 text-[12.5px] text-slate-800 placeholder:text-slate-400 transition-colors hover:border-slate-300 focus:outline-none focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/15; }
+  .hdr-input { @apply rounded border border-white/10 bg-navy-950/60 px-2 py-1 text-[12px] text-slate-100 placeholder:text-slate-500 transition-colors hover:border-white/20 focus:outline-none focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20; }
+  .hdr-input option { color: #10182B; }
+  .kbd { @apply inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-sm border border-slate-200 bg-slate-50 px-1 font-mono text-[10px] text-slate-500; }
+}
+
+/* SQL syntax tokens (dark editor surface) */
+.sql-kw { color: #E89516; font-weight: 500; }
+.sql-fn { color: #8FB4F0; }
+.sql-str { color: #9BD1A4; }
+.sql-num { color: #E6B8A2; }
+.sql-id { color: #C9D3E6; }
+.sql-cm { color: #5F6B83; font-style: italic; }
+.sql-pn { color: #7D89A3; }

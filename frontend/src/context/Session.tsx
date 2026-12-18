@@ -1,0 +1,177 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api } from '../lib/api'
+import { DEMO_USERS } from '../lib/config'
+import type { Backend, BreakGlassRecord, CatalogResponse, LoginResponse, Outcome, QueryResponse, Role } from '../lib/types'
+
+type LoginState = 'loading' | 'ok' | 'error'
+
+interface SessionValue {
+  username: string
+  setUsername: (u: string) => void
+  backend: Backend
+  setBackend: (b: Backend) => void
+  branch: string
+  setBranch: (b: string) => void
+  /** Role from the live /auth/login response (JWT claim). */
+  role: Role | null
+  /** Role actually applied by the gateway (Admin while a break-glass grant is active). */
+  effectiveRole: Role | null
+  hasToken: boolean
+  loginState: LoginState
+  loginError: string | null
+  health: 'checking' | 'online' | 'offline'
+  breakGlass: BreakGlassRecord | null
+  breakGlassRemaining: number
+  grantBreakGlass: (b: { ticket_id: string; reason: string; ttl_minutes: number }) => Promise<Outcome<BreakGlassRecord>>
+  endBreakGlassLocal: () => void
+  runQuery: (sql: string) => Promise<Outcome<QueryResponse>>
+  /** Stateless login for another identity (compare / red-team); never replaces the session token. */
+  loginAs: (username: string) => Promise<Outcome<LoginResponse>>
+  /** Run a query as another identity without touching the session. */
+  queryAs: (username: string, sql: string) => Promise<Outcome<QueryResponse>>
+  catalog: CatalogResponse | null
+  catalogError: string | null
+  alarms: string[]
+  refreshCatalog: () => Promise<void>
+}
+
+const Ctx = createContext<SessionValue | null>(null)
+
+export function useSession(): SessionValue {
+  const v = useContext(Ctx)
+  if (!v) throw new Error('SessionProvider missing')
+  return v
+}
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [username, setUsername] = useState<string>(DEMO_USERS[0])
+  const [backend, setBackend] = useState<Backend>('sqlite')
+  const [branch, setBranch] = useState('')
+  const [debouncedBranch, setDebouncedBranch] = useState('')
+  const [role, setRole] = useState<Role | null>(null)
+  const [loginState, setLoginState] = useState<LoginState>('loading')
+  const [loginError, setLoginError] = useState<string | null>(null)
+  const [health, setHealth] = useState<'checking' | 'online' | 'offline'>('checking')
+  const [breakGlass, setBreakGlass] = useState<BreakGlassRecord | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const [catalog, setCatalog] = useState<CatalogResponse | null>(null)
+  const [catalogError, setCatalogError] = useState<string | null>(null)
+
+  // JWT lives in a ref only — in memory, never localStorage/sessionStorage/cookies.
+  const tokenRef = useRef<string | null>(null)
+  const [hasToken, setHasToken] = useState(false)
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedBranch(branch.trim()), 400)
+    return () => clearTimeout(t)
+  }, [branch])
+
+  // (Re)authenticate whenever the identity or the branch scope changes.
+  useEffect(() => {
+    let cancelled = false
+    const u = username.trim()
+    tokenRef.current = null
+    setHasToken(false)
+    setRole(null)
+    if (!u) { setLoginState('error'); setLoginError('Enter a username.'); return }
+    setLoginState('loading')
+    setLoginError(null)
+    api.login(u, debouncedBranch || undefined).then((r) => {
+      if (cancelled) return
+      if (r.ok) {
+        tokenRef.current = r.data.access_token
+        setHasToken(true)
+        setRole(r.data.role)
+        setLoginState('ok')
+      } else {
+        setLoginState('error')
+        setLoginError(r.error)
+      }
+    })
+    return () => { cancelled = true }
+  }, [username, debouncedBranch])
+
+  // Gateway health.
+  useEffect(() => {
+    let alive = true
+    const ping = () => api.health().then((r) => alive && setHealth(r.ok ? 'online' : 'offline'))
+    ping()
+    const id = setInterval(ping, 15000)
+    return () => { alive = false; clearInterval(id) }
+  }, [])
+
+  // Break-glass countdown.
+  useEffect(() => {
+    if (!breakGlass) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [breakGlass])
+  const breakGlassRemaining = breakGlass ? Math.max(0, Math.floor((Date.parse(breakGlass.expires_at) - now) / 1000)) : 0
+  useEffect(() => {
+    if (breakGlass && Date.parse(breakGlass.expires_at) <= now) setBreakGlass(null)
+  }, [breakGlass, now])
+
+  const bgActive = !!breakGlass && breakGlass.user === username.trim() && breakGlassRemaining > 0
+  const effectiveRole: Role | null = bgActive ? 'Admin' : role
+
+  const refreshCatalog = useCallback(async () => {
+    const r = await api.catalog(backend)
+    if (r.ok) { setCatalog(r.data); setCatalogError(null) } else { setCatalogError(r.error) }
+  }, [backend])
+
+  // Catalog + New Column Alarm: load on backend change, poll every 30 s.
+  useEffect(() => {
+    setCatalog(null)
+    refreshCatalog()
+    const id = setInterval(refreshCatalog, 30000)
+    return () => clearInterval(id)
+  }, [refreshCatalog])
+
+  const runQuery = useCallback(
+    async (sql: string): Promise<Outcome<QueryResponse>> => {
+      if (!tokenRef.current) return { ok: false, status: 401, error: 'No active JWT — login failed or still in progress.' }
+      return api.query(tokenRef.current, sql, backend, debouncedBranch || undefined)
+    },
+    [backend, debouncedBranch],
+  )
+
+  const loginAs = useCallback(
+    (u: string) => api.login(u, debouncedBranch || undefined),
+    [debouncedBranch],
+  )
+
+  const queryAs = useCallback(
+    async (u: string, sql: string): Promise<Outcome<QueryResponse>> => {
+      const l = await api.login(u, debouncedBranch || undefined)
+      if (!l.ok) return { ok: false, status: l.status, error: `Login as ${u} failed: ${l.error}` }
+      return api.query(l.data.access_token, sql, backend, debouncedBranch || undefined)
+    },
+    [backend, debouncedBranch],
+  )
+
+  const grantBreakGlass = useCallback(
+    async (b: { ticket_id: string; reason: string; ttl_minutes: number }) => {
+      if (!tokenRef.current) return { ok: false as const, status: 401, error: 'No active JWT.' }
+      const r = await api.breakGlass(tokenRef.current, b)
+      if (r.ok) { setNow(Date.now()); setBreakGlass(r.data) }
+      return r
+    },
+    [],
+  )
+
+  const value = useMemo<SessionValue>(
+    () => ({
+      username, setUsername, backend, setBackend, branch, setBranch,
+      role, effectiveRole, hasToken, loginState, loginError, health,
+      breakGlass: bgActive ? breakGlass : null,
+      breakGlassRemaining: bgActive ? breakGlassRemaining : 0,
+      grantBreakGlass, endBreakGlassLocal: () => setBreakGlass(null),
+      runQuery, loginAs, queryAs,
+      catalog, catalogError, alarms: catalog?.unscanned_alarms ?? [], refreshCatalog,
+    }),
+    [username, backend, branch, role, effectiveRole, hasToken, loginState, loginError, health, breakGlass, bgActive,
+      breakGlassRemaining, grantBreakGlass, runQuery, loginAs, queryAs, catalog, catalogError, refreshCatalog],
+  )
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
